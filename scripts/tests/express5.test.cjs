@@ -19,9 +19,13 @@ for (const prefix of ['', '/neo']) {
         logger.level = 'off';
         let uploaded;
         let uploadedContents;
+        const deleteCalls = [];
         container.unbindAll();
         container.bind('IRecordedApiModel').toConstantValue({
             gets: async option => option,
+            delete: async (...args) => {
+                deleteCalls.push(args);
+            },
             addUploadedVideoFile: async option => {
                 uploaded = option;
                 uploadedContents = await fs.promises.readFile(option.filePath);
@@ -121,6 +125,23 @@ for (const prefix of ['', '/neo']) {
             assert.equal(response.status, 200);
             assert.deepEqual(await response.json(), { video: 123, subtitle: 2 });
             assert.equal((await request('/api/recorded/invalid/playback')).status, 400);
+        });
+
+        await t.test('recorded deletion forwards an optional complete video-file selection', async () => {
+            let response = await request('/api/recorded/123?expectedVideoFileIds=71,72', { method: 'DELETE' });
+            assert.equal(response.status, 200);
+            assert.deepEqual(deleteCalls.at(-1), [123, [71, 72]]);
+
+            const callsBeforeMalformed = deleteCalls.length;
+            for (const value of ['71,bad', '0,72', '71,71', '', '71,']) {
+                response = await request(`/api/recorded/123?expectedVideoFileIds=${value}`, { method: 'DELETE' });
+                assert.equal(response.status, 400, value);
+            }
+            assert.equal(deleteCalls.length, callsBeforeMalformed);
+
+            response = await request('/api/recorded/124', { method: 'DELETE' });
+            assert.equal(response.status, 200);
+            assert.deepEqual(deleteCalls.at(-1), [124, undefined]);
         });
 
         await t.test('JSON body parsing, schema errors and malformed JSON', async () => {

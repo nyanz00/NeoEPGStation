@@ -17,7 +17,7 @@ export interface IPCReservationManageModel {
 }
 
 export interface IPCRecordedManageModel {
-    delete(recordedId: apid.RecordedId): Promise<void>;
+    delete(recordedId: apid.RecordedId, expectedVideoFileIds?: apid.VideoFileId[]): Promise<void>;
     updateVideoFileSize(videoFileId: apid.VideoFileId): Promise<void>;
     addVideoFile(option: AddVideoFileOption): Promise<apid.VideoFileId>;
     addUploadedVideoFile(option: UploadedVideoFileOption): Promise<void>;

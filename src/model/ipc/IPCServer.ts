@@ -301,7 +301,7 @@ export default class IPCServer implements IIPCServer {
         index[RecordedFunctions.delete] = async msg => {
             const recordedId = this.getArgsValue<apid.RecordedId>(msg, 'recordedId');
 
-            await this.recordedManage.delete(recordedId);
+            await this.recordedManage.delete(recordedId, false, msg.args?.expectedVideoFileIds);
         };
 
         // updateVideoFileSize

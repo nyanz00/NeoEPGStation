@@ -407,8 +407,8 @@ export const api = {
     async createRecorded(option: CreateNewRecordedOption): Promise<RecordedId> {
         return (await apiClient.post<{ recordedId: RecordedId }>('/recorded', option)).data.recordedId;
     },
-    async deleteRecorded(recordedId: RecordedId): Promise<void> {
-        await apiClient.delete(`/recorded/${recordedId}`);
+    async deleteRecorded(recordedId: RecordedId, expectedVideoFileIds?: readonly number[]): Promise<void> {
+        await apiClient.delete(`/recorded/${recordedId}`, { params: { expectedVideoFileIds: expectedVideoFileIds?.join(',') } });
     },
     async protectRecorded(recordedId: RecordedId): Promise<void> {
         await apiClient.put(`/recorded/${recordedId}/protect`);

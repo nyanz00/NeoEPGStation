@@ -26,6 +26,7 @@ import IRecordingManageModel from '../recording/IRecordingManageModel.js';
 import IRecordedManageModel, { AddVideoFileOption, UploadedVideoFileOption } from './IRecordedManageModel.js';
 import IRecordingUtilModel from '../recording/IRecordingUtilModel.js';
 import { recordedUseRegistry } from '../../RecordedUseRegistry.js';
+import { assertRecordedVideoFiles } from '../../recordedVideoFiles.js';
 import EncodeTask from '../../../db/entities/EncodeTask.js';
 
 @injectable()
@@ -78,9 +79,14 @@ export default class RecordedManageModel implements IRecordedManageModel {
      * @param isIgnoreProtection: boolean
      * @return Promise<void>
      */
-    public async delete(recordedId: apid.RecordedId, isIgnoreProtection: boolean = false): Promise<void> {
+    public async delete(
+        recordedId: apid.RecordedId,
+        isIgnoreProtection = false,
+        expectedVideoFileIds?: apid.VideoFileId[],
+    ): Promise<void> {
         const current = await this.recordedDB.findId(recordedId);
         if (current?.isProtected) throw new Error('RecordedIsProtected');
+        assertRecordedVideoFiles(current?.videoFiles, expectedVideoFileIds);
         if (
             current?.isRecording &&
             current.reserveId !== null &&
@@ -104,19 +110,25 @@ export default class RecordedManageModel implements IRecordedManageModel {
                 })
             )
                 throw new Error('RecordedResourceBusy');
-            await this.deleteWithoutUseGate(recordedId, isIgnoreProtection);
+            await this.deleteWithoutUseGate(recordedId, isIgnoreProtection, expectedVideoFileIds);
         } finally {
             recordedUseRegistry.endDeletion(token);
         }
     }
 
-    private async deleteWithoutUseGate(recordedId: apid.RecordedId, isIgnoreProtection: boolean): Promise<void> {
+    private async deleteWithoutUseGate(
+        recordedId: apid.RecordedId,
+        isIgnoreProtection: boolean,
+        expectedVideoFileIds?: apid.VideoFileId[],
+    ): Promise<void> {
         this.log.system.info(`delete recorded: ${recordedId}`);
         const recorded = await this.recordedDB.findId(recordedId);
         if (recorded === null) {
             this.log.system.warn(`${recordedId} is null`);
             throw new Error('RecordedIdIsNotFound');
         }
+
+        assertRecordedVideoFiles(recorded.videoFiles, expectedVideoFileIds);
 
         // プロテクトチェック
         if (recorded.isProtected === true) {
@@ -359,7 +371,12 @@ export default class RecordedManageModel implements IRecordedManageModel {
         }
 
         // DB に反映
+        let attachmentLease: string | undefined;
         try {
+            attachmentLease = recordedUseRegistry.acquire('upload', {
+                recordedId: option.recordedId,
+                purpose: 'attach uploaded video',
+            });
             const fileName = path.basename(filePath);
             const videoFileId = await this.addVideoFile({
                 recordedId: option.recordedId,
@@ -378,6 +395,8 @@ export default class RecordedManageModel implements IRecordedManageModel {
         } catch (err: any) {
             await FileUtil.unlink(filePath).catch(() => {});
             throw err;
+        } finally {
+            if (attachmentLease !== undefined) recordedUseRegistry.release('upload', attachmentLease);
         }
     }
 
@@ -491,7 +510,7 @@ export default class RecordedManageModel implements IRecordedManageModel {
         const video = await this.videoFileDB.findId(videoFileid);
         if (video === null) throw new Error('VideoFileIsNotFound');
         const recorded = await this.recordedDB.findId(video.recordedId);
-        if (recorded?.isRecording) return this.delete(video.recordedId, false);
+        if (recorded?.isRecording) return this.delete(video.recordedId, false, [videoFileid]);
         const token = recordedUseRegistry.tryBeginDeletion(video.recordedId, videoFileid);
         if (token === null) throw new Error('RecordedResourceBusy');
         try {
@@ -514,7 +533,14 @@ export default class RecordedManageModel implements IRecordedManageModel {
             recordedUseRegistry.endDeletion(token);
         }
         const remaining = await this.recordedDB.findId(video.recordedId);
-        if (remaining?.videoFiles?.length === 0) await this.delete(video.recordedId, false);
+        if (remaining?.videoFiles?.length === 0) {
+            try {
+                await this.delete(video.recordedId, false, []);
+            } catch (error) {
+                // An attachment that finished after the file deletion keeps its recording.
+                if (!(error instanceof Error && error.message === 'RecordedFilesChanged')) throw error;
+            }
+        }
     }
 
     private async deleteVideoFileWithoutUseGate(
@@ -538,7 +564,7 @@ export default class RecordedManageModel implements IRecordedManageModel {
 
         // 録画中の場合は録画情報ごと削除
         if (recorded?.isRecording === true) {
-            return await this.delete(video.recordedId, false);
+            return await this.delete(video.recordedId, false, [videoFileid]);
         }
 
         // 実ファイル削除

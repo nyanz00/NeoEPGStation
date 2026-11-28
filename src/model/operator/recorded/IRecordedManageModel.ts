@@ -22,7 +22,11 @@ export interface UploadedVideoFileOption {
 }
 
 export default interface IRecordedManageModel {
-    delete(recordedId: apid.RecordedId): Promise<void>;
+    delete(
+        recordedId: apid.RecordedId,
+        isIgnoreProtection?: boolean,
+        expectedVideoFileIds?: apid.VideoFileId[],
+    ): Promise<void>;
     updateVideoFileSize(videoFileId: apid.VideoFileId): Promise<void>;
     addVideoFile(option: AddVideoFileOption): Promise<apid.VideoFileId>;
     addUploadedVideoFile(option: UploadedVideoFileOption): Promise<void>;

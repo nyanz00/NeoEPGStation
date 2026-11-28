@@ -22,7 +22,7 @@ export const responseError = (res: express.Response, reason: IError): express.Re
 };
 
 export const responseServerError = (res: express.Response, err?: string): express.Response => {
-    if (err === 'RecordedResourceBusy' || err === 'RecordedResourceDeleting') {
+    if (err === 'RecordedResourceBusy' || err === 'RecordedResourceDeleting' || err === 'RecordedFilesChanged') {
         return res.status(409).json({ code: 409, message: err });
     }
     if (err === 'InvalidSubDirectory' || err === 'ReservationNotEditable') {

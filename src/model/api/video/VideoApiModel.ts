@@ -4,6 +4,7 @@ import { fileTypeFromFile } from 'file-type';
 import * as fs from 'fs';
 import { inject, injectable } from 'inversify';
 import { recordedUseClient } from '../../RecordedUseClient.js';
+import { assertRecordedVideoFiles } from '../../recordedVideoFiles.js';
 import * as os from 'os';
 import * as path from 'path';
 import * as apid from '../../../../api.js';
@@ -382,6 +383,7 @@ export default class VideoApiModel implements IVideoApiModel {
         // 録画中のファイル削除は Operator 側で録画全体の削除へ昇格する。
         // この場合は同じ recordedId のエンコードをすべて停止してから削除する。
         if (recorded?.isRecording === true) {
+            assertRecordedVideoFiles(recorded.videoFiles, [videoFileId]);
             await this.encodeManage.withRecordedDeletion(videoFile.recordedId, async () => {
                 await recordedUseClient.stopUses(videoFile.recordedId);
                 if ((await this.recordedDB.findId(videoFile.recordedId)) === null) return;

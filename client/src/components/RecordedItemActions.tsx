@@ -74,6 +74,8 @@ export function RecordedItemActions({
     const [selectedUserId, setSelectedUserId] = useState<ActiveUserId>(item.userId ?? null);
     const [deleteIds, setDeleteIds] = useState<Set<number>>(new Set());
     const files = useMemo(() => item.videoFiles ?? [], [item.videoFiles]);
+    const allFilesSelected = files.length > 0 && files.every(file => deleteIds.has(file.id));
+    const partialRecordingSelection = item.isRecording && deleteIds.size > 0 && !allFilesSelected;
     const info = useQuery({
         queryKey: ['video-info', infoVideoId],
         queryFn: () => api.getVideoInfo(infoVideoId!),
@@ -129,8 +131,8 @@ export function RecordedItemActions({
     });
     const deleteFiles = useMutation({
         mutationFn: async () => {
-            if (deleteIds.size === files.length && files.length > 0) {
-                await api.deleteRecorded(item.id);
+            if (allFilesSelected) {
+                await api.deleteRecorded(item.id, [...deleteIds]);
                 return true;
             }
             for (const id of deleteIds) await api.deleteVideo(id);
@@ -143,7 +145,11 @@ export function RecordedItemActions({
             else onChanged();
             await Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
         },
-        onError: error => notify(`削除に失敗しました: ${error.message}`, 'error'),
+        onError: async error => {
+            notify(error.message === 'RecordedFilesChanged' ? '録画ファイルの構成が変わりました。削除対象を確認してください。' : `削除に失敗しました: ${error.message}`, 'error');
+            onChanged();
+            await Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
+        },
     });
     const closeThen = (action: () => void): void => {
         onClose();
@@ -294,6 +300,7 @@ export function RecordedItemActions({
                             <Box key={file.id} component="label" sx={{ display: 'flex', alignItems: 'center', minHeight: 44, overflowWrap: 'anywhere' }}>
                                 <Checkbox
                                     checked={deleteIds.has(file.id)}
+                                    disabled={deleteFiles.isPending}
                                     onChange={() =>
                                         setDeleteIds(current => {
                                             const next = new Set(current);
@@ -307,12 +314,18 @@ export function RecordedItemActions({
                             </Box>
                         ))}
                     </Stack>
+                    {partialRecordingSelection && <Typography variant="body2">個別にファイルを削除するには先に録画を停止してください。</Typography>}
                 </DialogContent>
                 <DialogActions>
                     <Button color="inherit" variant="outlined" disabled={deleteFiles.isPending} onClick={() => setDeleteOpen(false)}>
                         キャンセル
                     </Button>
-                    <Button color="error" variant="contained" disabled={deleteIds.size === 0 || deleteFiles.isPending} onClick={() => deleteFiles.mutate()}>
+                    <Button
+                        color="error"
+                        variant="contained"
+                        disabled={deleteIds.size === 0 || partialRecordingSelection || deleteFiles.isPending}
+                        onClick={() => deleteFiles.mutate()}
+                    >
                         削除
                     </Button>
                 </DialogActions>

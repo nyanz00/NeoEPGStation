@@ -6,7 +6,7 @@ export default interface IRecordedApiModel {
     get(recordedId: apid.RecordedId, isHalfWidth: boolean): Promise<apid.RecordedItem | null>;
     getListPosition(recordedId: apid.RecordedId, limit: number): Promise<apid.RecordedListPosition>;
     getSearchOptionList(userId?: apid.UserId): Promise<apid.RecordedSearchOptions>;
-    delete(recordedId: apid.RecordedId): Promise<void>;
+    delete(recordedId: apid.RecordedId, expectedVideoFileIds?: apid.VideoFileId[]): Promise<void>;
     stopEncode(recordedId: apid.RecordedId): Promise<void>;
     changeProtect(recordedId: apid.RecordedId, isProtect: boolean): Promise<void>;
     changeUser(recordedId: apid.RecordedId, option: apid.UpdateRecordedUserOption): Promise<void>;

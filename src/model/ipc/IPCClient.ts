@@ -249,7 +249,7 @@ export default class IPCClient implements IIPCClient {
      */
     private setRecorded(): void {
         this.recorded = {
-            delete: (recordedId: apid.RecordedId) => {
+            delete: (recordedId: apid.RecordedId, expectedVideoFileIds?: apid.VideoFileId[]) => {
                 this.log.system.info(`delete recorded by ipc: ${recordedId}`);
 
                 return this.send({
@@ -257,6 +257,7 @@ export default class IPCClient implements IIPCClient {
                     func: RecordedFunctions.delete,
                     args: {
                         recordedId: recordedId,
+                        expectedVideoFileIds,
                     },
                 });
             },
