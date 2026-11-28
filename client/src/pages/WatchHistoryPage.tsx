@@ -4,7 +4,7 @@ import ViewListOutlined from '@mui/icons-material/ViewListOutlined';
 import { Alert, Box, Button, Card, CardActionArea, CircularProgress, IconButton, LinearProgress, Stack, Switch, Tooltip, Typography } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { RecordedPlaybackHistoryItem } from '../../../api';
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ProgramThumbnail } from '../components/ProgramThumbnail';
@@ -120,6 +120,13 @@ export function WatchHistoryPage(): ReactNode {
     const activeUser = useActiveUser();
     const settings = useSettings();
     const latestLocateRequest = useRef(0);
+    const mountedRef = useRef(true);
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
     const userId = typeof activeUser === 'number' ? activeUser : null;
     const history = useQuery({
         queryKey: ['recorded-playback-history', userId, settings.isHalfWidthDisplayed],
@@ -152,7 +159,7 @@ export function WatchHistoryPage(): ReactNode {
     const locateRecorded = useMutation({
         mutationFn: ({ recordedId }: { recordedId: number; requestId: number }) => api.getRecordedListPosition(recordedId, settings.recordedLength),
         onSuccess: (position, { recordedId, requestId }) => {
-            if (requestId !== latestLocateRequest.current) return;
+            if (!mountedRef.current || requestId !== latestLocateRequest.current) return;
             const params = new URLSearchParams({
                 page: position.page.toString(10),
                 userId: position.userId?.toString(10) ?? 'master',
@@ -161,7 +168,7 @@ export function WatchHistoryPage(): ReactNode {
             void navigate(`/recorded?${params.toString()}`);
         },
         onError: (error, { requestId }) => {
-            if (requestId === latestLocateRequest.current) {
+            if (mountedRef.current && requestId === latestLocateRequest.current) {
                 notify(`録画済み一覧のページを特定できませんでした: ${error.message}`, 'error');
             }
         },

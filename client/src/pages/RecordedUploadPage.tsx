@@ -5,7 +5,7 @@ import UploadOutlined from '@mui/icons-material/UploadOutlined';
 import { Box, Button, Card, CardContent, CircularProgress, FormControl, IconButton, InputLabel, MenuItem, Select, Stack, TextField, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CreateNewRecordedOption, UploadVideoFileOption, VideoFileType } from '../../../api';
-import { type ChangeEvent, type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ChannelSelector } from '../components/ChannelSelector';
@@ -35,13 +35,22 @@ export function RecordedUploadPage(): ReactNode {
     const [userId, setUserId] = useState<ActiveUserId>(null);
     const [channelId, setChannelId] = useState<number | ''>('');
     const [date, setDate] = useState('');
+    const [dateInputValid, setDateInputValid] = useState(true);
     const [time, setTime] = useState('');
+    const [timeInputValid, setTimeInputValid] = useState(true);
     const [duration, setDuration] = useState('');
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
     const [extended, setExtended] = useState('');
     const [files, setFiles] = useState<UploadFileState[]>([]);
     const [uploading, setUploading] = useState(false);
+    const mountedRef = useRef(true);
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
     const channels = useQuery({ queryKey: ['channels'], queryFn: api.getChannels, staleTime: 60_000 });
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
     const onUserChange = useCallback((value: ActiveUserId) => setUserId(value), []);
@@ -60,8 +69,14 @@ export function RecordedUploadPage(): ReactNode {
             const inferredDate = primary.date;
             const inferredTime = primary.time;
             const inferredName = primary.programName;
-            if (inferredDate !== undefined) setDate(current => current || inferredDate);
-            if (inferredTime !== undefined) setTime(current => current || inferredTime);
+            if (inferredDate !== undefined) {
+                if (date.length === 0) setDateInputValid(true);
+                setDate(current => current || inferredDate);
+            }
+            if (inferredTime !== undefined) {
+                if (time.length === 0) setTimeInputValid(true);
+                setTime(current => current || inferredTime);
+            }
             if (inferredName !== undefined) setName(current => current || inferredName);
         }
         setFiles(current => [
@@ -86,7 +101,7 @@ export function RecordedUploadPage(): ReactNode {
     const hasManualProgramInfo = typeof channelId === 'number' && hasCompleteStartAt && Number(duration) > 0 && name.trim().length > 0;
     const canUpload =
         typeof userId === 'number' &&
-        (primaryIsM2ts ? !hasPartialStartAt && hasValidDuration : hasManualProgramInfo) &&
+        (primaryIsM2ts ? dateInputValid && timeInputValid && !hasPartialStartAt && hasValidDuration : hasManualProgramInfo) &&
         files.length > 0 &&
         files.every(file => file.viewName.trim().length > 0 && file.parentDirectoryName.length > 0);
 
@@ -146,13 +161,15 @@ export function RecordedUploadPage(): ReactNode {
                 await api.uploadVideo(uploadOption);
             }
             await queryClient.invalidateQueries({ queryKey: ['recorded'] });
-            notify('アップロードが完了しました。', 'success');
-            void navigate(`/recorded/detail/${recordedId}`);
+            if (mountedRef.current) {
+                notify('アップロードが完了しました。', 'success');
+                void navigate(`/recorded/detail/${recordedId}`);
+            }
         } catch (error) {
             if (recordedId !== undefined) await api.deleteRecorded(recordedId).catch(() => undefined);
-            notify(`アップロードに失敗しました: ${error instanceof Error ? error.message : String(error)}`, 'error');
+            if (mountedRef.current) notify(`アップロードに失敗しました: ${error instanceof Error ? error.message : String(error)}`, 'error');
         } finally {
-            setUploading(false);
+            if (mountedRef.current) setUploading(false);
         }
     };
 
@@ -189,8 +206,8 @@ export function RecordedUploadPage(): ReactNode {
                                     onChange={setChannelId}
                                 />
                                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                                    <DateTextInput label="開始日" value={date} onChange={setDate} />
-                                    <TimeTextInput label="開始時刻" value={time} onChange={setTime} />
+                                    <DateTextInput label="開始日" value={date} onChange={setDate} onValidityChange={setDateInputValid} />
+                                    <TimeTextInput label="開始時刻" value={time} onChange={setTime} onValidityChange={setTimeInputValid} />
                                     <TextField
                                         fullWidth
                                         label="長さ（分）"
