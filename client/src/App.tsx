@@ -107,7 +107,7 @@ function AppRouteErrorPage(): ReactNode {
 
 function Bootstrap(): ReactNode {
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
-    const version = useQuery({ queryKey: ['version'], queryFn: api.getVersion, staleTime: 60_000 });
+    useQuery({ queryKey: ['version'], queryFn: api.getVersion, staleTime: 60_000 });
     const viewerProfiles = useQuery({ queryKey: ['viewer-profiles'], queryFn: api.getViewerProfiles, staleTime: 60_000 });
     const activeUser = useActiveUser();
     const activeViewerProfile = useViewerProfile();
@@ -145,21 +145,29 @@ function Bootstrap(): ReactNode {
         if (settings.isEnablePWA) {
             void navigator.serviceWorker.register(withBasePath('/serviceWorker.js'));
         } else {
+            const ownWorkerUrl = new URL(withBasePath('/serviceWorker.js'), window.location.href).href;
+            const ownScope = new URL(withBasePath('/'), window.location.href).href;
             void navigator.serviceWorker.getRegistrations().then(registrations => {
-                registrations.forEach(registration => void registration.unregister());
+                registrations
+                    .filter(
+                        registration =>
+                            registration.scope === ownScope &&
+                            [registration.active, registration.waiting, registration.installing].some(worker => worker?.scriptURL === ownWorkerUrl),
+                    )
+                    .forEach(registration => void registration.unregister());
             });
         }
     }, [settings.isEnablePWA]);
 
-    if (config.isPending || version.isPending || (shouldValidateViewerSession && (viewerSession.isPending || viewerSession.data === false))) {
+    if (config.isPending || (shouldValidateViewerSession && (viewerSession.isPending || viewerSession.data === false))) {
         return (
             <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center' }}>
                 <CircularProgress />
             </Box>
         );
     }
-    if (config.error !== null || version.error !== null) {
-        const error = config.error ?? version.error;
+    if (config.error !== null && config.data === undefined) {
+        const error = config.error;
         return (
             <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 3, textAlign: 'center' }}>
                 <Box>
@@ -167,6 +175,9 @@ function Bootstrap(): ReactNode {
                         NeoEPGStationへ接続できません
                     </Typography>
                     <Typography color="error">{error?.message}</Typography>
+                    <Button variant="contained" startIcon={<RefreshOutlined />} disabled={config.isFetching} onClick={() => void config.refetch()} sx={{ mt: 3 }}>
+                        再試行
+                    </Button>
                 </Box>
             </Box>
         );

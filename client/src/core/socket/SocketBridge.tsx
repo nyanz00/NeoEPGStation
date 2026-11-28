@@ -30,6 +30,7 @@ export function SocketBridge({ socketIOPort, onConnectionChange }: SocketBridgeP
         };
         const target = socketUrl(socketIOPort);
         let socket: Socket = target === undefined ? io(options) : io(target, options);
+        let hasConnected = false;
 
         const statusRoots = new Set(['onair', 'recording', 'recorded', 'recorded-detail', 'reserves', 'reserve-counts', 'reserve-lists', 'rules', 'encode', 'storages', 'system']);
         let scheduleSearchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -50,6 +51,13 @@ export function SocketBridge({ socketIOPort, onConnectionChange }: SocketBridgeP
         const invalidateHistory = (update: unknown): void => invalidatePlaybackHistory(queryClient, update);
         const connect = (): void => {
             onConnectionChange(true);
+            if (hasConnected) {
+                // Status notifications are not replayed by Socket.IO. Refresh the
+                // affected lists after a reconnect so changes made while offline
+                // do not remain hidden until the next notification.
+                invalidateStatus();
+            }
+            hasConnected = true;
             invalidateAllPlaybackHistory(queryClient);
         };
         const disconnect = (): void => onConnectionChange(false);
