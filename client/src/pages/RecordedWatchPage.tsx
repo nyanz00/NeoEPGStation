@@ -184,6 +184,10 @@ function RecordedPlayer({
     const [state, setState] = useState<RecordedPlayerState>({ isLoading: true, isBuffering: false, loadingText: 'プレイヤーを初期化中...' });
     const playbackBlockedRef = useRef(playbackBlocked);
     const playbackResumeRef = useRef(resumePlaying);
+    const qualityChangeRef = useRef(onQualityChange);
+    useLayoutEffect(() => {
+        qualityChangeRef.current = onQualityChange;
+    }, [onQualityChange]);
     playbackBlockedRef.current = playbackBlocked;
     const pointerInPersistentBottomControlsRef = useRef(false);
     const showPlayerControls = useCallback((): void => {
@@ -254,7 +258,7 @@ function RecordedPlayer({
             commentsUrl: source.commentsUrl,
             qualityOptions,
             selectedQualityIndex,
-            onQualityChange,
+            onQualityChange: index => qualityChangeRef.current?.(index),
             autoplay: resumePlaying && !playbackBlockedRef.current,
             onReady: (nextVideo, restartState) => {
                 const position = restartState?.position ?? startPosition;
@@ -305,7 +309,6 @@ function RecordedPlayer({
         onCommentsReset,
         onControlsVisibilityChange,
         onVideoReady,
-        onQualityChange,
         qualityOptions,
         resumePlaying,
         selectedQualityIndex,
@@ -1568,7 +1571,7 @@ export function RecordedWatchPage(): ReactNode {
         ],
     );
     const source = useMemo<PlayerSource | null>(() => {
-        if (!valid) return null;
+        if (!valid || selectedVideo === undefined) return null;
         if (!streaming)
             return {
                 src: getRecordedVideoPlayURL(videoFileId),
@@ -1576,7 +1579,6 @@ export function RecordedWatchPage(): ReactNode {
                 enableAribSubtitle: false,
                 commentsUrl: usesJikkyo ? withBasePath(`/api/videos/${videoFileId.toString(10)}/comments`) : undefined,
             };
-        if (selectedVideo === undefined) return null;
         const vodSessionId = createSessionId();
         return {
             src: getRecordedStreamURL(
