@@ -12,6 +12,7 @@ import {
     Checkbox,
     Chip,
     CircularProgress,
+    Alert,
     Dialog,
     DialogActions,
     DialogContent,
@@ -172,6 +173,9 @@ export function RecordingPage(): ReactNode {
     const navigate = useNavigate();
     const [params, setParams] = useSearchParams();
     const page = Math.max(1, Number(params.get('page')) || 1);
+    const requestedUserId = params.get('userId');
+    const userId = requestedUserId === null || requestedUserId === 'master' ? undefined : Number(requestedUserId);
+    const scopedUserId = userId !== undefined && Number.isSafeInteger(userId) && userId > 0 ? userId : undefined;
     const [editing, setEditing] = useState(false);
     const [selected, setSelected] = useState<Set<RecordedId>>(new Set());
     const [confirmOpen, setConfirmOpen] = useState(false);
@@ -180,10 +184,11 @@ export function RecordingPage(): ReactNode {
     const { notify } = useNotifications();
     const channels = useQuery({ queryKey: ['channels'], queryFn: api.getChannels, staleTime: 60_000 });
     const recording = useQuery({
-        queryKey: ['recording', page, settings.isHalfWidthDisplayed, settings.recordingLength],
+        queryKey: ['recording', page, scopedUserId, settings.isHalfWidthDisplayed, settings.recordingLength],
         queryFn: () =>
             api.getRecording({
                 isHalfWidth: settings.isHalfWidthDisplayed,
+                userId: scopedUserId,
                 offset: (page - 1) * settings.recordingLength,
                 limit: settings.recordingLength,
             }),
@@ -226,7 +231,17 @@ export function RecordingPage(): ReactNode {
         if (selected.size === 0) setConfirmOpen(false);
     }, [selected.size]);
     useEffect(() => {
-        if (recording.isSuccess && page > pageCount) setParams(pageCount === 1 ? {} : { page: String(pageCount) }, { replace: true });
+        if (recording.isSuccess && page > pageCount) {
+            setParams(
+                current => {
+                    const next = new URLSearchParams(current);
+                    if (pageCount === 1) next.delete('page');
+                    else next.set('page', String(pageCount));
+                    return next;
+                },
+                { replace: true },
+            );
+        }
     }, [page, pageCount, recording.isSuccess, setParams]);
 
     const remove = useMutation({
@@ -407,18 +422,23 @@ export function RecordingPage(): ReactNode {
                                 <EditOutlined />
                             </IconButton>
                         )}
-                        <IconButton aria-label="更新" onClick={() => void queryClient.invalidateQueries({ queryKey: ['recording'] })}>
+                        <IconButton
+                            aria-label="更新"
+                            onClick={() =>
+                                void Promise.all([queryClient.invalidateQueries({ queryKey: ['recording'] }), queryClient.invalidateQueries({ queryKey: ['channels'] })])
+                            }
+                        >
                             <RefreshOutlined />
                         </IconButton>
                     </Stack>
                 }
             />
             <Box sx={{ width: 'min(1050px, 100%)', mx: 'auto', p: { xs: 1.5, md: 3 } }}>
-                {recording.isPending || channels.isPending ? (
+                {recording.isPending ? (
                     <Box sx={{ minHeight: 300, display: 'grid', placeItems: 'center' }}>
                         <CircularProgress />
                     </Box>
-                ) : recording.isError || channels.isError ? (
+                ) : recording.isError ? (
                     <Typography color="error">録画中情報を取得できませんでした</Typography>
                 ) : recording.data.records.length === 0 ? (
                     <Typography color="text.secondary" sx={{ py: 7, textAlign: 'center' }}>
@@ -426,6 +446,18 @@ export function RecordingPage(): ReactNode {
                     </Typography>
                 ) : (
                     <Stack spacing={1.25}>
+                        {channels.isError && (
+                            <Alert
+                                severity="warning"
+                                action={
+                                    <Button color="inherit" size="small" onClick={() => void channels.refetch()}>
+                                        再試行
+                                    </Button>
+                                }
+                            >
+                                放送局情報を取得できないため、局IDで表示しています。
+                            </Alert>
+                        )}
                         {recording.data.records.map(item => {
                             const liveDropLogFile = liveDropLogFileByRecordedId.get(item.id);
                             const displayedItem = liveDropLogFile === undefined ? item : { ...item, dropLogFile: liveDropLogFile };
@@ -433,7 +465,7 @@ export function RecordingPage(): ReactNode {
                                 <RecordingCard
                                     key={item.id}
                                     item={displayedItem}
-                                    channel={channels.data.find(channel => channel.id === item.channelId)}
+                                    channel={channels.data?.find(channel => channel.id === item.channelId)}
                                     editing={editing}
                                     selected={selected.has(item.id)}
                                     onSelect={() => toggle(item.id)}
@@ -449,7 +481,14 @@ export function RecordingPage(): ReactNode {
                             <VueCompatiblePagination
                                 count={pageCount}
                                 page={page}
-                                onChange={(_event, value) => setParams(value === 1 ? {} : { page: String(value) })}
+                                onChange={(_event, value) =>
+                                    setParams(current => {
+                                        const next = new URLSearchParams(current);
+                                        if (value === 1) next.delete('page');
+                                        else next.set('page', String(value));
+                                        return next;
+                                    })
+                                }
                                 sx={{ alignSelf: 'center', pt: 2 }}
                             />
                         )}

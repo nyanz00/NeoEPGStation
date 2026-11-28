@@ -494,7 +494,7 @@ export function DashboardPage(): ReactNode {
             },
             { queryKey: ['recorded', recordedOption], queryFn: () => api.getRecorded(recordedOption) },
             {
-                queryKey: ['reserves', 'normal', page, userId, settings.isHalfWidthDisplayed, settings.reservesLength],
+                queryKey: ['reserves', 'normal', userId, page, settings.isHalfWidthDisplayed, settings.reservesLength],
                 queryFn: () =>
                     api.getReserves({
                         type: 'normal',
@@ -530,6 +530,7 @@ export function DashboardPage(): ReactNode {
         return params.toString();
     }, [searchParams]);
     const reservesMoreParams = new URLSearchParams({ type: 'normal', page: '2', userId: userId?.toString(10) ?? 'master' });
+    const recordingMoreParams = new URLSearchParams({ page: '2', userId: userId?.toString(10) ?? 'master' });
 
     useEffect(() => {
         if (!allSettled || restoredScrollKey.current === location.key) return;
@@ -650,7 +651,7 @@ export function DashboardPage(): ReactNode {
                     title="録画中"
                     displayed={recording.data?.records.length}
                     total={recording.data?.total}
-                    morePath="/recording?page=2"
+                    morePath={`/recording?${recordingMoreParams.toString()}`}
                     loading={recording.isPending}
                     error={recording.error}
                     onRetry={() => void recording.refetch()}
