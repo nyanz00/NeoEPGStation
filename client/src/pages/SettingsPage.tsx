@@ -55,7 +55,7 @@ import { useActiveAdminAccess } from '../core/adminAccess';
 import { isAppleMobileWebKit } from '../core/platform/webkit';
 import { appIconAssetUrl, appIconSets, getAppIconSet, type AppIconSetId } from '../core/icons/appIcons';
 import { activeUserStore, useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
-import { type AppSettings, type WatchStreamEncoderSetting, defaultSettings, settingsStore, useSettings } from '../core/storage/settings';
+import { type AppSettings, type WatchStreamEncoderSetting, defaultSettings, settingsStore } from '../core/storage/settings';
 import { appThemePresets, type AppThemePresetId } from '../core/theme/themePresets';
 import { customCssPreviewStore, isCustomCssDisabledByUrl } from '../core/theme/customCss';
 import { themePreviewStore } from '../core/theme/themePreview';
@@ -235,11 +235,10 @@ function SubtitlePriorityControl({ values, onChange }: { values: string[]; onCha
 export function SettingsPage(): ReactNode {
     const theme = useTheme();
     const isDesktopSettingsNavigation = useMediaQuery(theme.breakpoints.up('md'));
-    const savedSettings = useSettings();
     const activeUser = useActiveUser();
     const adminAccess = useActiveAdminAccess();
     const activeViewerProfile = useViewerProfile();
-    const [draft, setDraft] = useState<AppSettings>(savedSettings);
+    const [draft, setDraft] = useState<AppSettings>(settingsStore.getSnapshot);
     const [newUserName, setNewUserName] = useState('');
     const [renameUserName, setRenameUserName] = useState('');
     const [annictToken, setAnnictToken] = useState('');
@@ -354,7 +353,6 @@ export function SettingsPage(): ReactNode {
     const unlockPasswordError = viewerProfilePasswordError(unlockPassword);
     const activeUserPasswordError = viewerProfilePasswordError(activeUserPassword);
 
-    useEffect(() => setDraft(savedSettings), [savedSettings]);
     useEffect(() => {
         themePreviewStore.set({
             shouldUseOSColorTheme: draft.shouldUseOSColorTheme,
@@ -593,30 +591,34 @@ export function SettingsPage(): ReactNode {
     });
 
     const addViewerProfile = useMutation({
-        mutationFn: async () => {
-            const password = newViewerProfileUseLock ? normalizeViewerProfilePassword(newViewerProfilePassword) : undefined;
-            const profileId = await api.addViewerProfile(activeUser as number, password);
+        mutationFn: async ({ userId, password }: { userId: number; password?: string }) => {
+            const profileId = await api.addViewerProfile(userId, password);
             if (password === undefined) return { profileId };
             const session = await api.unlockViewerProfile(profileId, password);
             return { profileId, sessionToken: session.sessionToken, recoveryCode: session.recoveryCode };
         },
-        onSuccess: async ({ profileId, sessionToken, recoveryCode: issuedRecoveryCode }) => {
-            viewerProfileStore.linkUser(activeUser as number, profileId);
+        onSuccess: async ({ profileId, sessionToken, recoveryCode: issuedRecoveryCode }, { userId }) => {
+            viewerProfileStore.linkUser(userId, profileId);
             if (sessionToken !== undefined) viewerProfileStore.unlock(profileId, sessionToken);
-            if (issuedRecoveryCode !== undefined) setRecoveryCode(issuedRecoveryCode);
+            if (activeUserStore.getSnapshot() === userId) {
+                if (issuedRecoveryCode !== undefined) setRecoveryCode(issuedRecoveryCode);
+                setNewViewerProfileUseLock(false);
+                setNewViewerProfilePassword('');
+                notify('このユーザーの外部連携を有効にしました', 'success');
+            }
             await queryClient.invalidateQueries({ queryKey: ['viewer-profiles'] });
-            setNewViewerProfileUseLock(false);
-            setNewViewerProfilePassword('');
-            notify('このユーザーの外部連携を有効にしました', 'success');
         },
         onError: error => notify(`外部連携の有効化に失敗しました: ${error.message}`, 'error'),
     });
     const unlockViewerProfile = useMutation({
-        mutationFn: () => api.unlockViewerProfile(activeViewerProfile.profileId as number, normalizeViewerProfilePassword(unlockPassword)),
-        onSuccess: async session => {
-            viewerProfileStore.unlock(activeViewerProfile.profileId as number, session.sessionToken);
-            if (session.recoveryCode !== undefined) setRecoveryCode(session.recoveryCode);
-            setUnlockPassword('');
+        mutationFn: ({ profileId, password }: { profileId: number; password: string }) => api.unlockViewerProfile(profileId, normalizeViewerProfilePassword(password)),
+        onSuccess: async (session, { profileId }) => {
+            viewerProfileStore.unlock(profileId, session.sessionToken);
+            if (viewerProfileStore.selectionForUser(activeUserStore.getSnapshot()).profileId === profileId) {
+                if (session.recoveryCode !== undefined) setRecoveryCode(session.recoveryCode);
+                setUnlockPassword('');
+                notify('ユーザーの外部連携ロックを解除しました', 'success');
+            }
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ['viewer-profiles'] }),
                 queryClient.invalidateQueries({ queryKey: ['annict'] }),
@@ -625,17 +627,19 @@ export function SettingsPage(): ReactNode {
                 queryClient.invalidateQueries({ queryKey: ['misskey'] }),
                 queryClient.invalidateQueries({ queryKey: ['niconico'] }),
             ]);
-            notify('ユーザーの外部連携ロックを解除しました', 'success');
         },
         onError: error => notify(`ロック解除に失敗しました: ${error.message}`, 'error'),
     });
     const updateViewerProfileLock = useMutation({
-        mutationFn: (password?: string) =>
-            api.updateViewerProfileLock(linkedViewerProfile?.id as number, password === undefined ? undefined : normalizeViewerProfilePassword(password)),
-        onSuccess: async session => {
-            viewerProfileStore.unlock(linkedViewerProfile?.id as number, session.sessionToken);
-            if (session.recoveryCode !== undefined) setRecoveryCode(session.recoveryCode);
-            setViewerProfilePassword('');
+        mutationFn: ({ profileId, password }: { profileId: number; password?: string }) =>
+            api.updateViewerProfileLock(profileId, password === undefined ? undefined : normalizeViewerProfilePassword(password)),
+        onSuccess: async (session, { profileId }) => {
+            viewerProfileStore.unlock(profileId, session.sessionToken);
+            if (viewerProfileStore.selectionForUser(activeUserStore.getSnapshot()).profileId === profileId) {
+                if (session.recoveryCode !== undefined) setRecoveryCode(session.recoveryCode);
+                setViewerProfilePassword('');
+                notify('外部連携ロックを更新しました。他の端末の解除状態は無効になりました', 'success');
+            }
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ['viewer-profiles'] }),
                 queryClient.invalidateQueries({ queryKey: ['annict'] }),
@@ -644,25 +648,26 @@ export function SettingsPage(): ReactNode {
                 queryClient.invalidateQueries({ queryKey: ['misskey'] }),
                 queryClient.invalidateQueries({ queryKey: ['niconico'] }),
             ]);
-            notify('外部連携ロックを更新しました。他の端末の解除状態は無効になりました', 'success');
         },
         onError: error => notify(`外部連携ロックを更新できませんでした: ${error.message}`, 'error'),
     });
     const rotateViewerProfileRecoveryCode = useMutation({
-        mutationFn: () => api.rotateViewerProfileRecoveryCode(linkedViewerProfile?.id as number),
-        onSuccess: async result => {
-            setRecoveryRotateConfirmOpen(false);
-            setRecoveryCode(result.recoveryCode);
+        mutationFn: (profileId: number) => api.rotateViewerProfileRecoveryCode(profileId),
+        onSuccess: async (result, profileId) => {
+            if (viewerProfileStore.selectionForUser(activeUserStore.getSnapshot()).profileId === profileId) {
+                setRecoveryRotateConfirmOpen(false);
+                setRecoveryCode(result.recoveryCode);
+                notify('新しい回復コードを発行しました。以前のコードは無効です', 'success');
+            }
             await queryClient.invalidateQueries({ queryKey: ['viewer-profiles'] });
-            notify('新しい回復コードを発行しました。以前のコードは無効です', 'success');
         },
         onError: error => notify(`回復コードを発行できませんでした: ${error.message}`, 'error'),
     });
     const switchActiveUser = useMutation({
-        mutationFn: () => api.unlockViewerProfile(pendingActiveUser?.profileId as number, normalizeViewerProfilePassword(activeUserPassword)),
-        onSuccess: async session => {
-            const target = pendingActiveUser;
-            if (target === null) return;
+        mutationFn: ({ target, password }: { target: NonNullable<typeof pendingActiveUser>; password: string }) =>
+            api.unlockViewerProfile(target.profileId, normalizeViewerProfilePassword(password)),
+        onSuccess: async (session, { target }) => {
+            if (target !== pendingActiveUser) return;
             viewerProfileStore.unlock(target.profileId, session.sessionToken);
             if (session.recoveryCode !== undefined) setRecoveryCode(session.recoveryCode);
             activeUserStore.save(target.userId);
@@ -764,6 +769,8 @@ export function SettingsPage(): ReactNode {
             }
             setHistoryLimitDraft(current => (current?.userId === activeUser ? null : current));
             settingsStore.save(draft);
+            const saved = settingsStore.getSnapshot();
+            setDraft(current => (current === draft ? saved : current));
             notify('設定を保存しました', 'success');
         } catch (error) {
             notify(`設定を保存できませんでした: ${error instanceof Error ? error.message : String(error)}`, 'error');
@@ -1879,7 +1886,7 @@ export function SettingsPage(): ReactNode {
                                                         <Button
                                                             variant="contained"
                                                             disabled={unlockPasswordError !== null || unlockViewerProfile.isPending}
-                                                            onClick={() => unlockViewerProfile.mutate()}
+                                                            onClick={() => unlockViewerProfile.mutate({ profileId: linkedViewerProfile.id, password: unlockPassword })}
                                                         >
                                                             解除
                                                         </Button>
@@ -1914,7 +1921,7 @@ export function SettingsPage(): ReactNode {
                                                         <Button
                                                             variant="outlined"
                                                             disabled={viewerProfilePasswordValidationError !== null || updateViewerProfileLock.isPending}
-                                                            onClick={() => updateViewerProfileLock.mutate(viewerProfilePassword)}
+                                                            onClick={() => updateViewerProfileLock.mutate({ profileId: linkedViewerProfile.id, password: viewerProfilePassword })}
                                                             sx={{ whiteSpace: 'nowrap' }}
                                                         >
                                                             {linkedViewerProfile.lockRequired ? 'パスワードを変更' : 'ロックを設定'}
@@ -1923,7 +1930,7 @@ export function SettingsPage(): ReactNode {
                                                             <Button
                                                                 color="warning"
                                                                 disabled={updateViewerProfileLock.isPending}
-                                                                onClick={() => updateViewerProfileLock.mutate(undefined)}
+                                                                onClick={() => updateViewerProfileLock.mutate({ profileId: linkedViewerProfile.id })}
                                                                 sx={{ whiteSpace: 'nowrap' }}
                                                             >
                                                                 ロックを解除
@@ -1950,7 +1957,7 @@ export function SettingsPage(): ReactNode {
                                                         disabled={rotateViewerProfileRecoveryCode.isPending}
                                                         onClick={() => {
                                                             if (linkedViewerProfile.recoveryCodeConfigured) setRecoveryRotateConfirmOpen(true);
-                                                            else rotateViewerProfileRecoveryCode.mutate();
+                                                            else rotateViewerProfileRecoveryCode.mutate(linkedViewerProfile.id);
                                                         }}
                                                     >
                                                         {linkedViewerProfile.recoveryCodeConfigured ? '回復コードを再発行' : '回復コードを発行'}
@@ -2033,7 +2040,12 @@ export function SettingsPage(): ReactNode {
                                                             variant="outlined"
                                                             startIcon={<AddOutlined />}
                                                             disabled={(newViewerProfileUseLock && newViewerProfilePasswordError !== null) || addViewerProfile.isPending}
-                                                            onClick={() => addViewerProfile.mutate()}
+                                                            onClick={() =>
+                                                                addViewerProfile.mutate({
+                                                                    userId: activeUser,
+                                                                    password: newViewerProfileUseLock ? normalizeViewerProfilePassword(newViewerProfilePassword) : undefined,
+                                                                })
+                                                            }
                                                             sx={{ whiteSpace: 'nowrap' }}
                                                         >
                                                             有効化
@@ -2653,13 +2665,18 @@ export function SettingsPage(): ReactNode {
                         error={activeUserPassword.length > 0 && activeUserPasswordError !== null}
                         helperText={activeUserPassword.length > 0 ? activeUserPasswordError : undefined}
                         onKeyDown={event => {
-                            if (event.key === 'Enter' && activeUserPasswordError === null && !switchActiveUser.isPending) switchActiveUser.mutate();
+                            if (event.key === 'Enter' && activeUserPasswordError === null && !switchActiveUser.isPending && pendingActiveUser !== null)
+                                switchActiveUser.mutate({ target: pendingActiveUser, password: activeUserPassword });
                         }}
                     />
                 </DialogContent>
                 <DialogActions>
                     <Button onClick={() => setPendingActiveUser(null)}>キャンセル</Button>
-                    <Button variant="contained" disabled={activeUserPasswordError !== null || switchActiveUser.isPending} onClick={() => switchActiveUser.mutate()}>
+                    <Button
+                        variant="contained"
+                        disabled={activeUserPasswordError !== null || switchActiveUser.isPending}
+                        onClick={() => pendingActiveUser !== null && switchActiveUser.mutate({ target: pendingActiveUser, password: activeUserPassword })}
+                    >
                         切り替え
                     </Button>
                 </DialogActions>
@@ -2845,7 +2862,12 @@ export function SettingsPage(): ReactNode {
                 </DialogContent>
                 <DialogActions>
                     <Button onClick={() => setRecoveryRotateConfirmOpen(false)}>キャンセル</Button>
-                    <Button variant="contained" color="warning" disabled={rotateViewerProfileRecoveryCode.isPending} onClick={() => rotateViewerProfileRecoveryCode.mutate()}>
+                    <Button
+                        variant="contained"
+                        color="warning"
+                        disabled={linkedViewerProfile === undefined || rotateViewerProfileRecoveryCode.isPending}
+                        onClick={() => linkedViewerProfile !== undefined && rotateViewerProfileRecoveryCode.mutate(linkedViewerProfile.id)}
+                    >
                         再発行
                     </Button>
                 </DialogActions>
