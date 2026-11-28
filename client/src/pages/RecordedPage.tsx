@@ -1173,7 +1173,7 @@ export function RecordedPage(): ReactNode {
             const deletedFileCount = result.deletedRecordedFileCount + result.deletedDropLogFileCount + result.deletedThumbnailFileCount;
             const removedDbCount = result.removedMissingVideoFileCount + result.removedMissingDropLogFileCount + result.removedMissingThumbnailFileCount;
             notify(`クリーンアップ完了: ファイル${deletedFileCount}件, DB${removedDbCount}件`, 'success');
-            await queryClient.invalidateQueries({ queryKey: ['recorded'] });
+            await Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
         },
         onError: error => notify(`クリーンアップに失敗しました: ${error.message}`, 'error'),
     });
