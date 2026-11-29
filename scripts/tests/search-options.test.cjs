@@ -114,6 +114,38 @@ test('time rules reject equal endpoints and retain overnight ranges', () => {
     assert.deepEqual(timeRule.timeRuleRangeSeconds('23:30', '00:30'), { start: 84_600, range: 3_600 });
 });
 
+test('editing a time rule keeps additional times and de-duplicates channels', () => {
+    const result = timeRule.mergeTimeRuleConditions(
+        102,
+        { start: 7_200, range: 3_600, week: 4 },
+        {
+            channelIds: [101, 102, 103, 102],
+            times: [
+                { start: 3_600, range: 1_800, week: 2 },
+                { start: 14_401, range: 1_801, week: 8 },
+                { start: 21_602, range: 901, week: 16 },
+            ],
+        },
+    );
+    assert.deepEqual(result.channelIds, [102, 103]);
+    assert.deepEqual(result.times, [
+        { start: 7_200, range: 3_600, week: 4 },
+        { start: 14_401, range: 1_801, week: 8 },
+        { start: 21_602, range: 901, week: 16 },
+    ]);
+});
+
+test('minute-based time rule inputs preserve unchanged second-precision endpoints', () => {
+    const previous = { start: 7_201, range: 3_606, week: 2 };
+    assert.deepEqual(timeRule.timeRuleRangeSeconds('02:00', '03:00', previous), { start: 7_201, range: 3_606 });
+    assert.deepEqual(timeRule.timeRuleRangeSeconds('02:00', '04:00', previous), { start: 7_201, range: 7_199 });
+    assert.deepEqual(timeRule.timeRuleRangeSeconds('02:30', '03:00', previous), { start: 9_000, range: 1_807 });
+    assert.deepEqual(timeRule.timeRuleRangeSeconds('02:00', '02:00', { start: 7_201, range: 20, week: 2 }), {
+        start: 7_201,
+        range: 20,
+    });
+});
+
 test('search history is restored only for the URL that created it', () => {
     const form = options.createDefaultSearchForm();
     form.keyword = 'first search';

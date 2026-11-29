@@ -26,7 +26,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { api } from '../core/api/queries';
 import { sortRuleEncodeChannels } from '../core/channels';
 import { useNotifications } from '../core/notifications/Notifications';
-import { secondsToTime, timeRuleRangeSeconds } from '../core/search/timeRule';
+import { mergeTimeRuleConditions, secondsToTime, timeRuleRangeSeconds } from '../core/search/timeRule';
 import { useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
 import { useSettings } from '../core/storage/settings';
 import { useAppLayout } from './AppLayout';
@@ -274,6 +274,7 @@ export function RuleEditorDialog({
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const bulkMode = bulkTargets !== undefined;
+    const previousTimeConditions = rule?.isTimeSpecification ? rule.searchOption : undefined;
     const sortedChannels = sortRuleEncodeChannels(channels.data ?? [], priorityChannelIds, annictPriorityChannelIds);
 
     useEffect(() => {
@@ -305,12 +306,9 @@ export function RuleEditorDialog({
                 if (state.timeName.trim().length === 0) throw new Error('番組名を入力してください');
                 if (state.timeChannelId === '') throw new Error('放送局を選択してください');
                 if (state.timeWeek === 0) throw new Error('曜日を1つ以上選択してください');
-                const { start, range } = timeRuleRangeSeconds(state.timeStart, state.timeEnd);
-                effectiveSearchOption = {
-                    keyword: state.timeName.trim(),
-                    channelIds: [state.timeChannelId],
-                    times: [{ start, range, week: state.timeWeek }],
-                };
+                const { start, range } = timeRuleRangeSeconds(state.timeStart, state.timeEnd, previousTimeConditions?.times?.[0]);
+                const conditions = mergeTimeRuleConditions(state.timeChannelId, { start, range, week: state.timeWeek }, previousTimeConditions);
+                effectiveSearchOption = { keyword: state.timeName.trim(), ...conditions };
             }
             const reserveOption = {
                 enable: state.enable,
@@ -576,6 +574,11 @@ export function RuleEditorDialog({
                                         );
                                     })}
                                 </Stack>
+                                {((previousTimeConditions?.channelIds?.length ?? 0) > 1 || (previousTimeConditions?.times?.length ?? 0) > 1) && (
+                                    <Typography variant="caption" color="text.secondary">
+                                        このルールには複数の放送局・時間帯が登録されています。表示している先頭の条件を編集しても、その他の条件は保持されます。
+                                    </Typography>
+                                )}
                             </Stack>
                         )}
                         <FormControlLabel
