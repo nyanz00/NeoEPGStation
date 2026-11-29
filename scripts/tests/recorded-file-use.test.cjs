@@ -70,6 +70,17 @@ function loadVideoAnalysis(acquire) {
     return loadTypeScript(absolutePath, { '../RecordedFileUse': { acquireRecordedFileUse: acquire } });
 }
 
+test('whole-record deletion compares file identities independently of display order', () => {
+    const { assertRecordedVideoFiles } = loadTypeScript(
+        path.resolve(__dirname, '../../src/model/recordedVideoFiles.ts'),
+        {},
+    );
+    const files = [{ id: 71 }, { id: 72 }];
+    assert.doesNotThrow(() => assertRecordedVideoFiles(files, [72, 71]));
+    assert.throws(() => assertRecordedVideoFiles(files, [71, 73]), { message: 'RecordedFilesChanged' });
+    assert.doesNotThrow(() => assertRecordedVideoFiles(files, undefined));
+});
+
 test('whole-record deletion rechecks the selected files under the deletion lock', async () => {
     const modelRoot = path.resolve(__dirname, '../../src/model');
     const guard = loadTypeScript(path.join(modelRoot, 'recordedVideoFiles.ts'), {});
