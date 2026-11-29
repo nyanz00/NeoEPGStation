@@ -10,6 +10,7 @@ import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import SettingsOutlined from '@mui/icons-material/SettingsOutlined';
 import {
+    Alert,
     Box,
     Button,
     Checkbox,
@@ -324,11 +325,15 @@ export function GuideProgramDialog({
     program,
     channel,
     reserve,
+    reserveStatus,
+    onRetryReserveStatus,
     onClose,
 }: {
     program: ScheduleProgramItem | null;
     channel: ScheduleChannleItem | null;
     reserve?: ProgramReserve;
+    reserveStatus: 'pending' | 'error' | 'success';
+    onRetryReserveStatus: () => void;
     onClose: (programId?: number) => void;
 }): ReactNode {
     const activeUser = useActiveUser();
@@ -338,6 +343,7 @@ export function GuideProgramDialog({
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const initialDialogSettings = useMemo(() => loadGuideProgramDialogSettings(), []);
+    const reserveStatusReady = reserveStatus === 'success';
     const reservationUsers = useQuery({ queryKey: ['users'], queryFn: api.getUsers, enabled: program !== null && reserve !== undefined });
     const actionableReserve = typeof activeUser === 'number' ? reserve?.entries.find(entry => entry.item.userId === activeUser) : undefined;
     const [userId, setUserId] = useState<ActiveUserId>(typeof activeUser === 'number' ? activeUser : null);
@@ -509,7 +515,16 @@ export function GuideProgramDialog({
                                 bgcolor: 'action.hover',
                             }}
                         >
-                            {reserve === undefined ? (
+                            {!reserveStatusReady ? (
+                                <Alert severity={reserveStatus === 'error' ? 'warning' : 'info'} sx={{ width: '100%', py: 0 }}>
+                                    {reserveStatus === 'error' ? '予約情報を取得できないため、予約操作を一時的に無効にしています。' : '予約情報を取得しています…'}
+                                    {reserveStatus === 'error' && (
+                                        <Button color="inherit" size="small" onClick={onRetryReserveStatus}>
+                                            再試行
+                                        </Button>
+                                    )}
+                                </Alert>
+                            ) : reserve === undefined ? (
                                 <Stack spacing={0.5} sx={{ '& .MuiCheckbox-root': { py: 0.5 }, '& .MuiInputLabel-root': { mb: 0.5 } }}>
                                     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: { xs: 1, sm: 2 } }}>
                                         <FormControl size="small" fullWidth>
@@ -593,7 +608,8 @@ export function GuideProgramDialog({
                         <Button color="inherit" onClick={() => onClose(program.id)}>
                             閉じる
                         </Button>
-                        {(reserve === undefined || actionableReserve !== undefined) &&
+                        {reserveStatusReady &&
+                            (reserve === undefined || actionableReserve !== undefined) &&
                             (actionableReserve?.item.ruleId === undefined ? (
                                 <Button
                                     color="inherit"
@@ -621,11 +637,11 @@ export function GuideProgramDialog({
                                     編集
                                 </Button>
                             ))}
-                        {reserve === undefined ? (
+                        {reserveStatusReady && reserve === undefined ? (
                             <Button variant="contained" startIcon={<EventAvailableOutlined />} disabled={add.isPending || typeof userId !== 'number'} onClick={() => add.mutate()}>
                                 予約
                             </Button>
-                        ) : actionableReserve !== undefined && actionableReserve.kind !== 'conflict' ? (
+                        ) : reserveStatusReady && actionableReserve !== undefined && actionableReserve.kind !== 'conflict' ? (
                             <Button color="error" disabled={remove.isPending} onClick={() => remove.mutate()}>
                                 {actionableReserve?.kind === 'skip' || actionableReserve?.kind === 'overlap'
                                     ? '解除'
@@ -1153,14 +1169,17 @@ export function GuidePage(): ReactNode {
                         </Button>
                     </Stack>
                 </Box>
-            ) : schedules.isPending || reserveLists.isPending ? (
+            ) : schedules.isPending ? (
                 <Box sx={{ minHeight: 400, display: 'grid', placeItems: 'center' }}>
                     <CircularProgress />
                 </Box>
-            ) : schedules.isError || reserveLists.isError ? (
-                <Typography color="error" sx={{ p: 3 }}>
-                    番組表を取得できませんでした
-                </Typography>
+            ) : schedules.isError ? (
+                <Stack spacing={1.5} sx={{ minHeight: 400, alignItems: 'center', justifyContent: 'center', p: 3 }}>
+                    <Typography color="error">番組表を取得できませんでした: {schedules.error.message}</Typography>
+                    <Button variant="outlined" startIcon={<RefreshOutlined />} disabled={schedules.isFetching} onClick={() => void schedules.refetch()}>
+                        再試行
+                    </Button>
+                </Stack>
             ) : (displayedSchedules?.length ?? 0) === 0 ? (
                 <Typography color="text.secondary" sx={{ py: 8, textAlign: 'center' }}>
                     番組情報はありません
@@ -1183,6 +1202,19 @@ export function GuidePage(): ReactNode {
                         bgcolor: settings.isForceDisableDarkThemeForGuide ? '#fff' : 'background.default',
                     }}
                 >
+                    {reserveLists.isError && (
+                        <Alert
+                            severity="warning"
+                            action={
+                                <Button color="inherit" size="small" onClick={() => void reserveLists.refetch()}>
+                                    再試行
+                                </Button>
+                            }
+                            sx={{ position: 'sticky', top: 0, zIndex: 20, borderRadius: 0 }}
+                        >
+                            予約情報を取得できませんでした。予約を変更するには再試行してください。
+                        </Alert>
+                    )}
                     <Box sx={{ width: size.timescaleWidth + guideWidth, minWidth: '100%', height: size.channelHeight + durationHeight }}>
                         <Box sx={{ position: 'sticky', top: 0, zIndex: 6, display: 'flex', width: size.timescaleWidth + guideWidth, height: size.channelHeight }}>
                             <Box
@@ -1381,6 +1413,8 @@ export function GuidePage(): ReactNode {
                 program={selected?.program ?? null}
                 channel={selected?.channel ?? null}
                 reserve={selected === null ? undefined : reserves.get(selected.program.id)}
+                reserveStatus={reserveLists.status}
+                onRetryReserveStatus={() => void reserveLists.refetch()}
                 onClose={closeSelectedProgram}
             />
             <OnAirSelectStreamDialog channel={onAirChannel} config={config.data} settings={settings} onClose={() => setOnAirChannel(null)} onWatch={path => void navigate(path)} />

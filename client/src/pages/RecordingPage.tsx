@@ -455,7 +455,7 @@ export function RecordingPage(): ReactNode {
                                     </Button>
                                 }
                             >
-                                放送局情報を取得できないため、局IDで表示しています。
+                                放送局情報を取得できませんでした。
                             </Alert>
                         )}
                         {recording.data.records.map(item => {

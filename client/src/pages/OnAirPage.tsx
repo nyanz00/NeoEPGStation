@@ -360,6 +360,8 @@ export function OnAirPage(): ReactNode {
                 program={program}
                 channel={selectedSchedule?.channel ?? null}
                 reserve={program === null ? undefined : reserves.get(program.id)}
+                reserveStatus={reserveLists.status}
+                onRetryReserveStatus={() => void reserveLists.refetch()}
                 onClose={() => setSelectedSchedule(null)}
             />
             <OnAirSelectStreamDialog

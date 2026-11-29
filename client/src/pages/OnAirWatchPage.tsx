@@ -1126,6 +1126,8 @@ export function OnAirWatchPage(): ReactNode {
                 program={reserveDialogOpen ? (program ?? null) : null}
                 channel={schedule?.channel ?? null}
                 reserve={program === undefined ? undefined : reserves.get(program.id)}
+                reserveStatus={reserveLists.status}
+                onRetryReserveStatus={() => void reserveLists.refetch()}
                 onClose={() => setReserveDialogOpen(false)}
             />
         </Box>
