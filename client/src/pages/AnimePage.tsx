@@ -49,6 +49,7 @@ import { isAudioVideoChannel, isPaidBroadcastChannel } from '../core/channels';
 import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
 import { rememberAppScrollPosition } from '../core/scrollRestoration';
+import { createProgramSearchPath } from '../core/search/route';
 import { clearAnimeReturnPosition, type AnimeSortOrder, loadAnimeReturnPosition, loadAnimeSortOrder, saveAnimeReturnPosition, saveAnimeSortOrder } from '../core/storage/anime';
 import { useSettings } from '../core/storage/settings';
 import { useViewerProfile } from '../core/storage/viewerProfile';
@@ -1282,22 +1283,16 @@ export function AnimeDetailPage(): ReactNode {
 
     const openSearch = (): void => {
         if (work.data === undefined) return;
-        const params = new URLSearchParams({
-            keyword: searchOption.keyword ?? work.data.title,
-            week: String(searchOption.times?.[0]?.week ?? 0x7f),
-            origin: 'anime',
-            annictId: String(annictId),
-            genre: String(searchOption.genres?.[0]?.genre ?? 7),
-            auto: '1',
-            mode,
-        });
-        if (returnYear !== undefined) params.set('year', String(returnYear));
-        if (isSeasonName(returnSeason)) params.set('season', returnSeason);
         const searchStartAt = searchOption.searchPeriods?.[0]?.startAt;
-        const firstBroadcastDate = searchStartAt === undefined ? undefined : localDateFromIso(new Date(searchStartAt).toISOString());
-        if (firstBroadcastDate !== undefined) params.set('startDate', firstBroadcastDate);
-        searchOption.channelIds?.forEach(channelId => params.append('channelId', String(channelId)));
-        void navigate(`/search?${params.toString()}`, { state: { fromAnimeDetail: true } });
+        const path = createProgramSearchPath({
+            keyword: searchOption.keyword ?? work.data.title,
+            week: searchOption.times?.[0]?.week ?? 0x7f,
+            genre: searchOption.genres?.[0]?.genre ?? 7,
+            channelIds: searchOption.channelIds,
+            startDate: searchStartAt === undefined ? undefined : localDateFromIso(new Date(searchStartAt).toISOString()),
+            anime: { annictId, mode, year: returnYear, season: isSeasonName(returnSeason) ? returnSeason : undefined },
+        });
+        void navigate(path, { state: { fromAnimeDetail: true } });
     };
 
     const toggleStation = (key: string): void => {

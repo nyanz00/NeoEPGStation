@@ -31,7 +31,7 @@ import ExpandMoreOutlined from '@mui/icons-material/ExpandMoreOutlined';
 import { useQuery } from '@tanstack/react-query';
 import type { ChannelId, ChannelType, ReserveItem, RuleSearchOption, ScheduleProgramItem } from '../../../api';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ChannelSelector } from '../components/ChannelSelector';
 import { DateTextInput, TimeTextInput } from '../components/DateTimeInput';
@@ -42,11 +42,8 @@ import { ruleEncodePriorityChannelIds } from '../core/channels';
 import { useNotifications } from '../core/notifications/Notifications';
 import { channelName, channelTypeLabel, formatProgramDate, formatProgramTime, genreNames, programDuration, searchableGenreItems, subGenreNames, weekItems } from '../core/program';
 import {
-    allKeywordFields,
-    animeKeywordFields,
     createDefaultSearchForm,
     fromSearchOption,
-    jstDateTimeToEpoch,
     type KeywordFields,
     normalizeSearchForm,
     searchPeriodError,
@@ -54,35 +51,11 @@ import {
     subGenreKey,
     toSearchOption,
 } from '../core/search/options';
+import { type AnimeReturnContext, parseProgramSearchRoute } from '../core/search/route';
 import { secondsToTime } from '../core/search/timeRule';
 import { clearSearchHistory, loadSearchHistory, saveSearchHistory } from '../core/storage/search';
 import { useSettings } from '../core/storage/settings';
 import { GuideProgramDialog, reserveIndex, type ProgramReserve } from './GuidePage';
-
-type AnimeReturnContext = {
-    annictId: number;
-    year?: number;
-    season?: 'winter' | 'spring' | 'summer' | 'autumn';
-    mode?: 'initial' | 'rerun';
-};
-
-function parseAnimeReturnContext(params: URLSearchParams): AnimeReturnContext | null {
-    if (params.get('origin') !== 'anime') return null;
-    const annictId = Number(params.get('annictId'));
-    if (!Number.isInteger(annictId) || annictId <= 0) return null;
-
-    const yearValue = params.get('year');
-    const year = yearValue !== null && /^\d{4}$/.test(yearValue) ? Number(yearValue) : undefined;
-    const seasonValue = params.get('season');
-    const season = seasonValue === 'winter' || seasonValue === 'spring' || seasonValue === 'summer' || seasonValue === 'autumn' ? seasonValue : undefined;
-    const mode = params.get('mode') === 'rerun' ? 'rerun' : params.get('mode') === 'initial' ? 'initial' : undefined;
-    return {
-        annictId,
-        ...(year !== undefined && year >= 2000 && year <= 2100 ? { year } : {}),
-        ...(season !== undefined ? { season } : {}),
-        ...(mode !== undefined ? { mode } : {}),
-    };
-}
 
 function animeDetailReturnPath(context: AnimeReturnContext): string {
     const params = new URLSearchParams();
@@ -91,70 +64,6 @@ function animeDetailReturnPath(context: AnimeReturnContext): string {
     if (context.season !== undefined) params.set('season', context.season);
     const query = params.toString();
     return `/anime/${context.annictId}${query.length > 0 ? `?${query}` : ''}`;
-}
-
-function channelIdsFromParams(params: URLSearchParams): ChannelId[] {
-    return params
-        .getAll('channelId')
-        .map(value => Number(value))
-        .filter((value): value is ChannelId => Number.isInteger(value) && value > 0);
-}
-
-function weekFromParams(params: URLSearchParams): number {
-    const value = Number(params.get('week'));
-    return Number.isInteger(value) && value > 0 && value <= 0x7f ? value : 0x7f;
-}
-
-function dateFromParams(params: URLSearchParams, key: string): string {
-    const value = params.get(key);
-    if (value === null || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
-    return jstDateTimeToEpoch(value, '00:00') === undefined ? '' : value;
-}
-
-function genresFromParams(params: URLSearchParams): number[] {
-    return [
-        ...new Set(
-            params
-                .getAll('genre')
-                .map(value => Number(value))
-                .filter(value => Number.isInteger(value) && value >= 0 && value <= 15),
-        ),
-    ];
-}
-
-function subGenresFromParams(params: URLSearchParams, genres: number[]): string[] {
-    if (genres.length !== 1) return [];
-    return [
-        ...new Set(
-            params
-                .getAll('subGenre')
-                .map(value => Number(value))
-                .filter(value => Number.isInteger(value) && value >= 0 && value <= 15)
-                .map(subGenre => subGenreKey(genres[0], subGenre)),
-        ),
-    ];
-}
-
-function timeFromParams(params: URLSearchParams, key: string): string {
-    const value = params.get(key);
-    return value !== null && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : '';
-}
-
-function formFromParams(params: URLSearchParams): SearchFormState {
-    const genres = genresFromParams(params);
-    return {
-        ...createDefaultSearchForm(),
-        keyword: params.get('keyword') ?? '',
-        keywordFields: { ...(params.get('origin') === 'anime' ? animeKeywordFields : allKeywordFields) },
-        channelIds: channelIdsFromParams(params),
-        week: weekFromParams(params),
-        genres,
-        subGenres: subGenresFromParams(params, genres),
-        startDate: dateFromParams(params, 'startDate'),
-        startTime: timeFromParams(params, 'startTime'),
-        endDate: dateFromParams(params, 'endDate'),
-        endTime: timeFromParams(params, 'endTime'),
-    };
 }
 
 function KeywordOptions({ value, onChange }: { value: KeywordFields; onChange: (value: KeywordFields) => void }): ReactNode {
@@ -230,13 +139,10 @@ function timeRuleScheduleLabel(option: RuleSearchOption): string {
 
 export function SearchPage(): ReactNode {
     const settings = useSettings();
-    const [params] = useSearchParams();
     const location = useLocation();
     const navigationType = useNavigationType();
     const navigate = useNavigate();
-    const parsedRuleId = Number(params.get('ruleId') ?? params.get('rule'));
-    const ruleId = Number.isInteger(parsedRuleId) && parsedRuleId > 0 ? parsedRuleId : null;
-    const animeReturnContext = parseAnimeReturnContext(params);
+    const { form: routeForm, ruleId, autoSearch, animeReturnContext } = useMemo(() => parseProgramSearchRoute(new URLSearchParams(location.search)), [location.search]);
     const isAnimeSearch = animeReturnContext !== null;
     const animeReturnPath = animeReturnContext === null ? null : animeDetailReturnPath(animeReturnContext);
     const fromAnimeDetail = (location.state as { fromAnimeDetail?: boolean } | null)?.fromAnimeDetail === true;
@@ -245,7 +151,7 @@ export function SearchPage(): ReactNode {
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig });
     const channels = useQuery({ queryKey: ['channels'], queryFn: api.getChannels, staleTime: 60_000 });
     const rule = useQuery({ queryKey: ['rule', ruleId], queryFn: () => api.getRule(ruleId!), enabled: ruleId !== null });
-    const [form, setForm] = useState<SearchFormState>(() => formFromParams(params));
+    const [form, setForm] = useState<SearchFormState>(routeForm);
     const [submittedOption, setSubmittedOption] = useState<RuleSearchOption | null>(null);
     const [searchRevision, setSearchRevision] = useState(0);
     const [selectedProgram, setSelectedProgram] = useState<ScheduleProgramItem | null>(null);
@@ -304,7 +210,7 @@ export function SearchPage(): ReactNode {
         initializedRouteSignature.current = routeSignature;
 
         const restored = !resetSearchRequested && navigationType === 'POP' && ruleId === null ? loadSearchHistory(location.key, location.search) : null;
-        const nextForm = restored?.form ?? formFromParams(new URLSearchParams(location.search));
+        const nextForm = restored?.form ?? routeForm;
         if (resetSearchRequested) clearSearchHistory(location.key);
         setForm(nextForm);
         setSubmittedOption(restored?.submittedOption ?? null);
@@ -324,7 +230,7 @@ export function SearchPage(): ReactNode {
             window.scrollTo({ top: 0, behavior: 'smooth' });
             window.requestAnimationFrame(() => keywordInputRef.current?.focus({ preventScroll: true }));
         }
-    }, [location.key, location.search, navigationType, resetSearchRequested, routeSignature, ruleId]);
+    }, [location.key, location.search, navigationType, resetSearchRequested, routeForm, routeSignature, ruleId]);
 
     useEffect(() => {
         if (readyRouteSignature !== routeSignature || !restoredSearchNeedsRefresh.current || submittedOption === null || isTimeRule) return;
@@ -425,7 +331,7 @@ export function SearchPage(): ReactNode {
     useEffect(() => {
         if (
             readyRouteSignature !== routeSignature ||
-            params.get('auto') !== '1' ||
+            !autoSearch ||
             ruleId !== null ||
             autoSearchStarted.current ||
             channels.data === undefined ||
@@ -435,7 +341,7 @@ export function SearchPage(): ReactNode {
             return;
         autoSearchStarted.current = true;
         runSearch(form, true);
-    }, [channels.data, config.data, form, params, readyRouteSignature, routeSignature, ruleId, runSearch]);
+    }, [autoSearch, channels.data, config.data, form, readyRouteSignature, routeSignature, ruleId, runSearch]);
 
     useEffect(() => {
         if (!reserveStatusReady || searchPrograms.dataUpdatedAt === 0 || !shouldScrollToResults.current) return;

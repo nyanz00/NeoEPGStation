@@ -5,7 +5,7 @@ const test = require('node:test');
 require('./ts-cjs-compat.cjs');
 const ts = require('typescript');
 
-function loadTypeScriptModule(relativePath) {
+function loadTypeScriptModule(relativePath, requireDependency = require) {
     const filename = path.join(__dirname, '..', '..', relativePath);
     const source = fs.readFileSync(filename, 'utf8');
     const output = ts.transpileModule(source, {
@@ -24,11 +24,14 @@ function loadTypeScriptModule(relativePath) {
         '__filename',
         '__dirname',
         output,
-    )(loaded.exports, loaded, require, filename, path.dirname(filename));
+    )(loaded.exports, loaded, requireDependency, filename, path.dirname(filename));
     return loaded.exports;
 }
 
 const options = loadTypeScriptModule('client/src/core/search/options.ts');
+const route = loadTypeScriptModule('client/src/core/search/route.ts', id =>
+    id === './options' ? options : require(id),
+);
 const timeRule = loadTypeScriptModule('client/src/core/search/timeRule.ts');
 const sessionValues = new Map();
 global.sessionStorage = {
@@ -37,6 +40,52 @@ global.sessionStorage = {
     removeItem: key => sessionValues.delete(key),
 };
 const searchStorage = loadTypeScriptModule('client/src/core/storage/search.ts');
+
+test('program search links round trip guide filters and anime return information', () => {
+    const parseLink = input =>
+        route.parseProgramSearchRoute(
+            new URL(route.createProgramSearchPath(input), 'https://example.test').searchParams,
+        );
+    const guide = parseLink({ keyword: '番組 & #1', channelIds: [101], genre: 0, subGenre: 0 });
+    assert.equal(guide.autoSearch, true);
+    assert.equal(guide.form.keyword, '番組 & #1');
+    assert.deepEqual(guide.form.channelIds, [101]);
+    assert.deepEqual(guide.form.genres, [0]);
+    assert.deepEqual(guide.form.subGenres, ['0:0']);
+    assert.deepEqual(guide.form.keywordFields, options.allKeywordFields);
+    assert.equal(guide.animeReturnContext, null);
+
+    const anime = { annictId: 13, mode: 'rerun', year: 2026, season: 'autumn' };
+    const result = parseLink({
+        keyword: '作品',
+        channelIds: [202, 101],
+        week: 4,
+        genre: 7,
+        startDate: '2026-10-05',
+        anime,
+    });
+    assert.deepEqual(result.animeReturnContext, anime);
+    assert.deepEqual(result.form.keywordFields, options.animeKeywordFields);
+    assert.deepEqual(result.form.channelIds, [202, 101]);
+    assert.equal(result.form.week, 4);
+    assert.equal(result.form.startDate, '2026-10-05');
+});
+
+test('existing search URLs retain rule aliases and validate repeated filters and date ranges', () => {
+    const routeState = route.parseProgramSearchRoute(
+        new URLSearchParams(
+            'rule=12&channelId=9&channelId=invalid&channelId=9&genre=7&genre=2&subGenre=0&week=128&startDate=2026-02-30&endTime=23:00',
+        ),
+    );
+    assert.equal(routeState.ruleId, 12);
+    assert.equal(routeState.autoSearch, false);
+    assert.deepEqual(routeState.form.channelIds, [9, 9]);
+    assert.deepEqual(routeState.form.genres, [7, 2]);
+    assert.deepEqual(routeState.form.subGenres, []);
+    assert.equal(routeState.form.week, 127);
+    assert.equal(routeState.form.startDate, '');
+    assert.equal(routeState.form.endTime, '23:00');
+});
 
 test('keyword searches restore the Vue default targets when every target is disabled', () => {
     const form = options.createDefaultSearchForm();

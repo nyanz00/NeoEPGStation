@@ -56,6 +56,7 @@ import { formatGuideTime, formatJstDateLabel, getJstHour, jstDateAndHourToEpoch,
 import { useNotifications } from '../core/notifications/Notifications';
 import { channelTypeLabel, createProgramSearchKeyword, genreNames, normalizeChannelFilter } from '../core/program';
 import { withBasePath } from '../core/path';
+import { createProgramSearchPath } from '../core/search/route';
 import { invalidateReserveQueries, removeReserveByKind, type ReserveKind } from '../core/reserves';
 import { loadGuideScrollPosition, rememberGuideScrollPosition } from '../core/scrollRestoration';
 import { useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
@@ -413,22 +414,20 @@ export function GuideProgramDialog({
     });
     const openRelatedSearch = (): void => {
         if (program === null) return;
-        const params = new URLSearchParams({ keyword: createProgramSearchKeyword(program.name), auto: '1' });
-        if (settings.isIncludeChannelIdWhenSearching) params.set('channelId', program.channelId.toString(10));
-        if (settings.isIncludeGenreWhenSearching) {
-            const genres = [
-                [program.genre1, program.subGenre1],
-                [program.genre2, program.subGenre2],
-                [program.genre3, program.subGenre3],
-            ] as const;
-            const genre = genres.find(([value]) => value !== undefined);
-            if (genre?.[0] !== undefined) {
-                params.set('genre', genre[0].toString(10));
-                if (genre[1] !== undefined) params.set('subGenre', genre[1].toString(10));
-            }
-        }
+        const genres = [
+            [program.genre1, program.subGenre1],
+            [program.genre2, program.subGenre2],
+            [program.genre3, program.subGenre3],
+        ] as const;
+        const genre = settings.isIncludeGenreWhenSearching ? genres.find(([value]) => value !== undefined) : undefined;
+        const path = createProgramSearchPath({
+            keyword: createProgramSearchKeyword(program.name),
+            channelIds: settings.isIncludeChannelIdWhenSearching ? [program.channelId] : undefined,
+            genre: genre?.[0],
+            subGenre: genre?.[1],
+        });
         onClose(program.id);
-        void navigate(`/search?${params.toString()}`);
+        void navigate(path);
     };
 
     return (
