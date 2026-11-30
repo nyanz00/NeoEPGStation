@@ -43,6 +43,7 @@ import { RecordedItemActions } from '../components/RecordedItemActions';
 import { RecordedSelectStreamDialog } from '../components/RecordedSelectStreamDialog';
 import { api } from '../core/api/queries';
 import { markRecordedAnnictEpisodeWatchedKeepalive } from '../core/api/annictEpisode';
+import { recordedDetailQueryOptions } from '../core/api/recordedDetail';
 import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
 import { withBasePath } from '../core/path';
@@ -353,10 +354,9 @@ export function RecordedDetailPage(): ReactNode {
     const [dropLogLoading, setDropLogLoading] = useState(false);
     const [sourceVideoFileId, setSourceVideoFileId] = useState<VideoFileId | ''>('');
     const [directory, setDirectory] = useState('');
-    const recordedDetailKey = ['recorded-detail', recordedId, settings.isHalfWidthDisplayed] as const;
+    const detailOptions = recordedDetailQueryOptions(recordedId, settings.isHalfWidthDisplayed);
     const recorded = useQuery({
-        queryKey: recordedDetailKey,
-        queryFn: () => api.getRecordedItem(recordedId, settings.isHalfWidthDisplayed),
+        ...detailOptions,
         enabled: Number.isSafeInteger(recordedId),
     });
     const channels = useQuery({ queryKey: ['channels'], queryFn: api.getChannels, staleTime: 60_000 });
@@ -396,11 +396,11 @@ export function RecordedDetailPage(): ReactNode {
         onSuccess: async () => {
             setEncodeOpen(false);
             notify('エンコードキューに追加しました。', 'success');
-            queryClient.setQueryData<RecordedItem>(recordedDetailKey, current => (current === undefined ? current : { ...current, isEncoding: true }));
+            queryClient.setQueryData<RecordedItem>(detailOptions.queryKey, current => (current === undefined ? current : { ...current, isEncoding: true }));
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ['encode'] }),
                 queryClient.invalidateQueries({ queryKey: ['recorded'] }),
-                queryClient.invalidateQueries({ queryKey: recordedDetailKey }),
+                queryClient.invalidateQueries({ queryKey: detailOptions.queryKey }),
             ]);
         },
         onError: error => notify(`エンコードを追加できません: ${error.message}`, 'error'),
@@ -423,7 +423,7 @@ export function RecordedDetailPage(): ReactNode {
         onSuccess: async () => {
             notify('エンコードを停止しました。', 'success');
             await Promise.all([
-                queryClient.invalidateQueries({ queryKey: recordedDetailKey }),
+                queryClient.invalidateQueries({ queryKey: detailOptions.queryKey }),
                 queryClient.invalidateQueries({ queryKey: ['encode'] }),
                 queryClient.invalidateQueries({ queryKey: ['recorded'] }),
             ]);

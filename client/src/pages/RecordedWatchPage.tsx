@@ -34,6 +34,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppLayout } from '../components/AppLayout';
 import { TwitterPanel } from '../components/TwitterPanel';
 import { api } from '../core/api/queries';
+import { recordedDetailQueryOptions } from '../core/api/recordedDetail';
 import {
     createRecordedRelatedSearchOption,
     getRecordedStreamOptions,
@@ -1056,8 +1057,7 @@ export function RecordedWatchPage(): ReactNode {
     const commentList = useRef<HTMLDivElement | null>(null);
     const expectedCommentScrollTop = useRef<number | null>(null);
     const recorded = useQuery({
-        queryKey: ['recorded-detail', recordedId, settings.isHalfWidthDisplayed],
-        queryFn: () => api.getRecordedItem(recordedId, settings.isHalfWidthDisplayed),
+        ...recordedDetailQueryOptions(recordedId, settings.isHalfWidthDisplayed),
         enabled: validIds,
     });
     const playbackUserId = typeof activeUser === 'number' ? activeUser : null;

@@ -32,6 +32,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { api } from '../core/api/queries';
+import { recordedDetailQueryOptions } from '../core/api/recordedDetail';
 import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
 import { formatProgramDate } from '../core/program';
@@ -435,8 +436,7 @@ export function RecordedSubtitleTransferPage(): ReactNode {
     const [taskAction, setTaskAction] = useState<'transfer' | 'rename' | 'reorder'>('transfer');
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
     const initialRecorded = useQuery({
-        queryKey: ['recorded-detail', recordedId, settings.isHalfWidthDisplayed],
-        queryFn: () => api.getRecordedItem(recordedId, settings.isHalfWidthDisplayed),
+        ...recordedDetailQueryOptions(recordedId, settings.isHalfWidthDisplayed),
         enabled: Number.isSafeInteger(recordedId) && config.data?.developerMode === true,
     });
     const taskStatus = useQuery({
