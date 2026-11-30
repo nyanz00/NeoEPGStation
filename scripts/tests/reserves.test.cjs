@@ -52,6 +52,40 @@ test('reservation selections retain only items still visible', () => {
     assert.equal(reserves.reconcileReserveSelection(selected, [10, 20, 30]), selected);
 });
 
+test('reservation removal dispatches each reserve state to its API', async () => {
+    const calls = [];
+    const client = {
+        cancelReserve: async id => calls.push(['cancel', id]),
+        removeReserveSkip: async id => calls.push(['skip', id]),
+        removeReserveOverlap: async id => calls.push(['overlap', id]),
+    };
+    await reserves.removeReserveByItem(client, { id: 10, isSkip: false, isConflict: false, isOverlap: false });
+    await reserves.removeReserveByItem(client, { id: 20, isSkip: true, isConflict: false, isOverlap: false });
+    await reserves.removeReserveByItem(client, { id: 30, isSkip: false, isConflict: true, isOverlap: false });
+    await reserves.removeReserveByItem(client, { id: 40, isSkip: false, isConflict: false, isOverlap: true });
+    await reserves.removeReserveByKind(client, 50, 'conflict');
+    await reserves.removeReserveByItem(client, { id: 60, isSkip: true, isConflict: false, isOverlap: true });
+    assert.deepEqual(calls, [
+        ['cancel', 10],
+        ['skip', 20],
+        ['cancel', 30],
+        ['overlap', 40],
+        ['cancel', 50],
+        ['skip', 60],
+    ]);
+});
+
+test('reservation invalidation refreshes lists, counts, and reserve queries', async () => {
+    const keys = [];
+    const queryClient = {
+        invalidateQueries: async ({ queryKey }) => {
+            keys.push(queryKey);
+        },
+    };
+    await reserves.invalidateReserveQueries(queryClient);
+    assert.deepEqual(keys, [['reserves'], ['reserve-counts'], ['reserve-lists']]);
+});
+
 test('manual reservation history restores only its original route', () => {
     sessionValues.clear();
     const snapshot = {

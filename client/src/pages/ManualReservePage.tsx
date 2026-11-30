@@ -27,6 +27,7 @@ import { UserSelector } from '../components/UserSelector';
 import { api } from '../core/api/queries';
 import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
+import { invalidateReserveQueries } from '../core/reserves';
 import {
     clearManualReserveHistory,
     loadManualReserveHistory,
@@ -237,12 +238,7 @@ export function ManualReservePage(): ReactNode {
             return '追加';
         },
         onSuccess: async action => {
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['reserve', reserveId] }),
-                queryClient.invalidateQueries({ queryKey: ['reserves'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserve-lists'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserve-counts'] }),
-            ]);
+            await Promise.all([invalidateReserveQueries(queryClient), queryClient.invalidateQueries({ queryKey: ['reserve', reserveId] })]);
             creationCompleted.current = true;
             historySnapshot.current = null;
             clearManualReserveHistory(location.key);

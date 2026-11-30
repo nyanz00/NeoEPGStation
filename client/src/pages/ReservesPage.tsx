@@ -45,7 +45,7 @@ import { reserveCountQueryOptions, reserveListQueryOptions } from '../core/api/l
 import { api } from '../core/api/queries';
 import { useNotifications } from '../core/notifications/Notifications';
 import { channelName, formatProgramDate, formatProgramTime, programDuration } from '../core/program';
-import { reconcileReserveSelection, reserveChangeCopy, reserveChangeKind, resolveReserveUserFilter } from '../core/reserves';
+import { invalidateReserveQueries, reconcileReserveSelection, removeReserveByItem, reserveChangeCopy, reserveChangeKind, resolveReserveUserFilter } from '../core/reserves';
 import { useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
 import { useSettings } from '../core/storage/settings';
 
@@ -235,49 +235,37 @@ export function ReservesPage(): ReactNode {
         if (selected.size === 0) setBulkConfirmOpen(false);
     }, [selected.size]);
 
-    const refresh = async (): Promise<void> => {
-        await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ['reserves'] }),
-            queryClient.invalidateQueries({ queryKey: ['reserve-counts'] }),
-            queryClient.invalidateQueries({ queryKey: ['reserve-lists'] }),
-        ]);
-    };
     const updateReserves = useMutation({
         mutationFn: api.updateReserves,
         onSuccess: async () => {
             notify('予約情報を更新しました', 'success');
-            await refresh();
+            await invalidateReserveQueries(queryClient);
         },
         onError: async error => {
             notify(`予約情報の更新に失敗しました: ${error.message}`, 'error');
-            await refresh();
+            await invalidateReserveQueries(queryClient);
         },
     });
-    const removeReserve = async (item: ReserveItem): Promise<void> => {
-        if (item.isSkip) await api.removeReserveSkip(item.id);
-        else if (item.isOverlap) await api.removeReserveOverlap(item.id);
-        else await api.cancelReserve(item.id);
-    };
     const remove = useMutation({
         mutationFn: async (item: ReserveItem) => {
-            await removeReserve(item);
+            await removeReserveByItem(api, item);
             return item;
         },
         onSuccess: async item => {
             notify(reserveChangeCopy[reserveChangeKind(item)].success, 'success');
             setTarget(current => (current?.id === item.id ? null : current));
-            await refresh();
+            await invalidateReserveQueries(queryClient);
         },
         onError: async error => {
             notify(`予約の変更に失敗しました: ${error.message}`, 'error');
-            await refresh();
+            await invalidateReserveQueries(queryClient);
         },
     });
     const selectedItems = (reserves.data?.reserves ?? []).filter(item => selected.has(item.id));
     const removeSelected = useMutation({
         mutationFn: async () => {
             const items = selectedItems;
-            const results = await Promise.allSettled(items.map(removeReserve));
+            const results = await Promise.allSettled(items.map(item => removeReserveByItem(api, item)));
             return {
                 succeeded: items.filter((_item, index) => results[index].status === 'fulfilled'),
                 failed: items
@@ -308,12 +296,12 @@ export function ReservesPage(): ReactNode {
                 messages.push(`${result.failed.length}件の予約を変更できませんでした: ${detail}`);
             }
             if (messages.length > 0) notify(messages.join('。'), result.failed.length > 0 ? 'error' : 'success');
-            await refresh();
+            await invalidateReserveQueries(queryClient);
         },
         onError: async error => {
             setBulkConfirmOpen(false);
             notify(error.message, 'error');
-            await refresh();
+            await invalidateReserveQueries(queryClient);
         },
     });
     const updateParams = (next: { type?: ReserveViewType; page?: number }, replace = false): void => {

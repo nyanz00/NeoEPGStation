@@ -56,6 +56,7 @@ import { formatGuideTime, formatJstDateLabel, getJstHour, jstDateAndHourToEpoch,
 import { useNotifications } from '../core/notifications/Notifications';
 import { channelTypeLabel, createProgramSearchKeyword, genreNames, normalizeChannelFilter } from '../core/program';
 import { withBasePath } from '../core/path';
+import { invalidateReserveQueries, removeReserveByKind, type ReserveKind } from '../core/reserves';
 import { loadGuideScrollPosition, rememberGuideScrollPosition } from '../core/scrollRestoration';
 import { useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
 import {
@@ -72,7 +73,6 @@ import {
 import { useSettings } from '../core/storage/settings';
 import { GuideDomRenderer } from '../guide/GuideDomRenderer';
 
-type ReserveKind = 'normal' | 'conflict' | 'skip' | 'overlap';
 export interface ProgramReserveEntry {
     kind: ReserveKind;
     item: ReserveListItem;
@@ -374,11 +374,7 @@ export function GuideProgramDialog({
 
     const finish = async (programId: number): Promise<void> => {
         onClose(programId);
-        await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ['reserve-lists'] }),
-            queryClient.invalidateQueries({ queryKey: ['reserves'] }),
-            queryClient.invalidateQueries({ queryKey: ['reserve-counts'] }),
-        ]);
+        await invalidateReserveQueries(queryClient);
     };
     const add = useMutation({
         mutationFn: async () => {
@@ -405,9 +401,7 @@ export function GuideProgramDialog({
                     : actionableReserve.kind === 'overlap'
                       ? '重複状態を解除して予約に戻しました'
                       : '予約をキャンセルしました';
-            if (actionableReserve.kind === 'skip') await api.removeReserveSkip(actionableReserve.item.reserveId);
-            else if (actionableReserve.kind === 'overlap') await api.removeReserveOverlap(actionableReserve.item.reserveId);
-            else await api.cancelReserve(actionableReserve.item.reserveId);
+            await removeReserveByKind(api, actionableReserve.item.reserveId, actionableReserve.kind);
             return { id: selectedProgramId, message: successMessage };
         },
         onSuccess: async result => {

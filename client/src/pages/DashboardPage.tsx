@@ -46,6 +46,7 @@ import { appIconAssetUrl, getAppIconSet } from '../core/icons/appIcons';
 import { createRecordedRelatedSearchOption } from '../core/media/recorded';
 import { useNotifications } from '../core/notifications/Notifications';
 import { formatProgramDate, formatProgramTime, programDuration } from '../core/program';
+import { invalidateReserveQueries, removeReserveByItem } from '../core/reserves';
 import { useActiveUser } from '../core/storage/activeUser';
 import { useManualEncodeSettings } from '../core/storage/useManualEncodeSettings';
 import { useSettings } from '../core/storage/settings';
@@ -523,27 +524,15 @@ export function DashboardPage(): ReactNode {
         onError: error => notify(`停止できませんでした: ${error.message}`, 'error'),
     });
     const removeReserve = useMutation({
-        mutationFn: async (item: ReserveItem) => {
-            if (item.isSkip) await api.removeReserveSkip(item.id);
-            else if (item.isOverlap) await api.removeReserveOverlap(item.id);
-            else await api.cancelReserve(item.id);
-        },
+        mutationFn: (item: ReserveItem) => removeReserveByItem(api, item),
         onSuccess: async (_data, item) => {
             notify(item.isSkip ? '除外から予約に戻しました。' : item.isOverlap ? '重複状態を解除しました。' : '予約をキャンセルしました。', 'success');
             setReserveRemoveTarget(null);
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['reserves'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserve-counts'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserve-lists'] }),
-            ]);
+            await invalidateReserveQueries(queryClient);
         },
         onError: async error => {
             notify(`予約を変更できませんでした: ${error.message}`, 'error');
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['reserves'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserve-counts'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserve-lists'] }),
-            ]);
+            await invalidateReserveQueries(queryClient);
         },
     });
     const openRelatedRecorded = (item: RecordedItem): void => {

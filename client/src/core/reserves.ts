@@ -1,7 +1,32 @@
+import type { QueryClient } from '@tanstack/react-query';
 import type { ReserveId, ReserveItem } from '../../../api';
+import type { api } from './api/queries';
 import type { ActiveUserId } from './storage/activeUser';
 
 export type ReserveUserId = Exclude<ActiveUserId, null>;
+
+export type ReserveKind = 'normal' | 'conflict' | 'skip' | 'overlap';
+
+type ReserveMutationApi = Pick<typeof api, 'cancelReserve' | 'removeReserveSkip' | 'removeReserveOverlap'>;
+
+export function removeReserveByKind(client: ReserveMutationApi, reserveId: ReserveId, kind: ReserveKind): Promise<void> {
+    if (kind === 'skip') return client.removeReserveSkip(reserveId);
+    if (kind === 'overlap') return client.removeReserveOverlap(reserveId);
+    return client.cancelReserve(reserveId);
+}
+
+export function removeReserveByItem(client: ReserveMutationApi, item: ReserveItem): Promise<void> {
+    const kind = item.isSkip ? 'skip' : item.isOverlap ? 'overlap' : 'normal';
+    return removeReserveByKind(client, item.id, kind);
+}
+
+export async function invalidateReserveQueries(queryClient: QueryClient): Promise<void> {
+    await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['reserves'] }),
+        queryClient.invalidateQueries({ queryKey: ['reserve-counts'] }),
+        queryClient.invalidateQueries({ queryKey: ['reserve-lists'] }),
+    ]);
+}
 
 export interface ResolvedReserveUser {
     userId: ReserveUserId;

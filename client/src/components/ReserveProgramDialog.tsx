@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { formatGuideTime } from '../core/guide/time';
 import { api } from '../core/api/queries';
 import { useNotifications } from '../core/notifications/Notifications';
-import { reserveChangeCopy, reserveChangeKind } from '../core/reserves';
+import { invalidateReserveQueries, removeReserveByItem, reserveChangeCopy, reserveChangeKind } from '../core/reserves';
 import { LinkifiedProgramText } from './LinkifiedProgramText';
 import { ProgramBroadcastDetails } from './ProgramBroadcastDetails';
 import { ProgramDialogTitle, programDialogCloseTop, programDialogTitleBottomPadding } from './ProgramDialogTitle';
@@ -44,9 +44,7 @@ export function ReserveProgramDialog({
     const changeCopy = changeKind === null ? null : reserveChangeCopy[changeKind];
     const remove = useMutation({
         mutationFn: async (target: ReserveItem) => {
-            if (target.isSkip) await api.removeReserveSkip(target.id);
-            else if (target.isOverlap) await api.removeReserveOverlap(target.id);
-            else await api.cancelReserve(target.id);
+            await removeReserveByItem(api, target);
             return target;
         },
         onSuccess: async target => {
@@ -54,11 +52,7 @@ export function ReserveProgramDialog({
             notify(reserveChangeCopy[reserveChangeKind(target)].success, 'success');
             onClose();
             onChanged?.();
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['reserve-lists'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserves'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserve-counts'] }),
-            ]);
+            await invalidateReserveQueries(queryClient);
         },
         onError: error => notify(`予約の変更に失敗しました: ${error.message}`, 'error'),
     });
