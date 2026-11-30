@@ -51,6 +51,7 @@ import { ViewerRecoveryCodeDialog } from '../components/ViewerRecoveryCodeDialog
 import { programDialogPaper } from '../components/programDialogStyles';
 import { AlphaAIcon } from '../components/icons/AlphaAIcon';
 import { api } from '../core/api/queries';
+import { finishViewerProfileUnlock, invalidateViewerProfileQueries } from '../core/api/viewerProfileSession';
 import { useActiveAdminAccess } from '../core/adminAccess';
 import { isAppleMobileWebKit } from '../core/platform/webkit';
 import { appIconAssetUrl, appIconSets, getAppIconSet, type AppIconSetId } from '../core/icons/appIcons';
@@ -447,7 +448,7 @@ export function SettingsPage(): ReactNode {
     const deleteUser = useMutation({
         mutationFn: async ({ userId, profileId, password }: { userId: number; profileId?: number; password?: string }) => {
             if (profileId !== undefined && password !== undefined) {
-                const session = await api.unlockViewerProfile(profileId, normalizeViewerProfilePassword(password));
+                const session = await api.unlockViewerProfile(profileId, password);
                 viewerProfileStore.unlock(profileId, session.sessionToken);
             }
             await api.deleteUser(userId);
@@ -457,15 +458,7 @@ export function SettingsPage(): ReactNode {
             activeUserStore.save('master');
             setDeleteUserConfirmOpen(false);
             setDeleteUserPassword('');
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['users'] }),
-                queryClient.invalidateQueries({ queryKey: ['viewer-profiles'] }),
-                queryClient.invalidateQueries({ queryKey: ['annict'] }),
-                queryClient.invalidateQueries({ queryKey: ['twitter'] }),
-                queryClient.invalidateQueries({ queryKey: ['bluesky'] }),
-                queryClient.invalidateQueries({ queryKey: ['misskey'] }),
-                queryClient.invalidateQueries({ queryKey: ['niconico'] }),
-            ]);
+            await Promise.all([queryClient.invalidateQueries({ queryKey: ['users'] }), invalidateViewerProfileQueries(queryClient, 'settings')]);
             notify('ユーザーを削除しました', 'success');
         },
         onError: error => notify(`ユーザーを削除できませんでした: ${error.message}`, 'error'),
@@ -611,23 +604,15 @@ export function SettingsPage(): ReactNode {
         onError: error => notify(`外部連携の有効化に失敗しました: ${error.message}`, 'error'),
     });
     const unlockViewerProfile = useMutation({
-        mutationFn: ({ profileId, password }: { profileId: number; password: string }) => api.unlockViewerProfile(profileId, normalizeViewerProfilePassword(password)),
-        onSuccess: async (session, { profileId }) => {
-            viewerProfileStore.unlock(profileId, session.sessionToken);
-            if (viewerProfileStore.selectionForUser(activeUserStore.getSnapshot()).profileId === profileId) {
-                if (session.recoveryCode !== undefined) setRecoveryCode(session.recoveryCode);
-                setUnlockPassword('');
-                notify('ユーザーの外部連携ロックを解除しました', 'success');
-            }
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['viewer-profiles'] }),
-                queryClient.invalidateQueries({ queryKey: ['annict'] }),
-                queryClient.invalidateQueries({ queryKey: ['twitter'] }),
-                queryClient.invalidateQueries({ queryKey: ['bluesky'] }),
-                queryClient.invalidateQueries({ queryKey: ['misskey'] }),
-                queryClient.invalidateQueries({ queryKey: ['niconico'] }),
-            ]);
-        },
+        mutationFn: ({ profileId, password }: { profileId: number; password: string }) => api.unlockViewerProfile(profileId, password),
+        onSuccess: (session, { profileId }) =>
+            finishViewerProfileUnlock(queryClient, 'settings', profileId, session, () => {
+                if (viewerProfileStore.selectionForUser(activeUserStore.getSnapshot()).profileId === profileId) {
+                    if (session.recoveryCode !== undefined) setRecoveryCode(session.recoveryCode);
+                    setUnlockPassword('');
+                    notify('ユーザーの外部連携ロックを解除しました', 'success');
+                }
+            }),
         onError: error => notify(`ロック解除に失敗しました: ${error.message}`, 'error'),
     });
     const updateViewerProfileLock = useMutation({
@@ -640,14 +625,7 @@ export function SettingsPage(): ReactNode {
                 setViewerProfilePassword('');
                 notify('外部連携ロックを更新しました。他の端末の解除状態は無効になりました', 'success');
             }
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['viewer-profiles'] }),
-                queryClient.invalidateQueries({ queryKey: ['annict'] }),
-                queryClient.invalidateQueries({ queryKey: ['twitter'] }),
-                queryClient.invalidateQueries({ queryKey: ['bluesky'] }),
-                queryClient.invalidateQueries({ queryKey: ['misskey'] }),
-                queryClient.invalidateQueries({ queryKey: ['niconico'] }),
-            ]);
+            await invalidateViewerProfileQueries(queryClient, 'settings');
         },
         onError: error => notify(`外部連携ロックを更新できませんでした: ${error.message}`, 'error'),
     });
@@ -664,23 +642,15 @@ export function SettingsPage(): ReactNode {
         onError: error => notify(`回復コードを発行できませんでした: ${error.message}`, 'error'),
     });
     const switchActiveUser = useMutation({
-        mutationFn: ({ target, password }: { target: NonNullable<typeof pendingActiveUser>; password: string }) =>
-            api.unlockViewerProfile(target.profileId, normalizeViewerProfilePassword(password)),
-        onSuccess: async (session, { target }) => {
+        mutationFn: ({ target, password }: { target: NonNullable<typeof pendingActiveUser>; password: string }) => api.unlockViewerProfile(target.profileId, password),
+        onSuccess: (session, { target }) => {
             if (target !== pendingActiveUser) return;
-            viewerProfileStore.unlock(target.profileId, session.sessionToken);
-            if (session.recoveryCode !== undefined) setRecoveryCode(session.recoveryCode);
-            activeUserStore.save(target.userId);
-            setPendingActiveUser(null);
-            setActiveUserPassword('');
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['viewer-profiles'] }),
-                queryClient.invalidateQueries({ queryKey: ['annict'] }),
-                queryClient.invalidateQueries({ queryKey: ['twitter'] }),
-                queryClient.invalidateQueries({ queryKey: ['bluesky'] }),
-                queryClient.invalidateQueries({ queryKey: ['misskey'] }),
-                queryClient.invalidateQueries({ queryKey: ['niconico'] }),
-            ]);
+            return finishViewerProfileUnlock(queryClient, 'settings', target.profileId, session, () => {
+                if (session.recoveryCode !== undefined) setRecoveryCode(session.recoveryCode);
+                activeUserStore.save(target.userId);
+                setPendingActiveUser(null);
+                setActiveUserPassword('');
+            });
         },
         onError: error => notify(`ユーザーを切り替えられませんでした: ${error.message}`, 'error'),
     });

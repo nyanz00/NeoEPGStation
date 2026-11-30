@@ -99,6 +99,7 @@ import type {
     VersionInfo,
 } from '../../../../api';
 import { apiClient } from './client';
+import { normalizeViewerProfilePassword } from '../viewerProfilePassword';
 
 export interface VideoAnalysisStream {
     index: number;
@@ -162,7 +163,7 @@ export const api = {
         return (await apiClient.post<{ profileId: number }>('/viewer-profiles', { tvUserId, ...(password === undefined ? {} : { password }) })).data.profileId;
     },
     async unlockViewerProfile(profileId: number, password: string): Promise<ViewerProfileSession> {
-        return (await apiClient.post<ViewerProfileSession>(`/viewer-profiles/${profileId}/unlock`, { password })).data;
+        return (await apiClient.post<ViewerProfileSession>(`/viewer-profiles/${profileId}/unlock`, { password: normalizeViewerProfilePassword(password) })).data;
     },
     async validateViewerProfileSession(profileId: number): Promise<boolean> {
         return (await apiClient.get<{ valid: boolean }>(`/viewer-profiles/${profileId}/session`)).data.valid;
