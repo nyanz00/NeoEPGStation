@@ -87,6 +87,21 @@ test('reservation invalidation refreshes lists, counts, and reserve queries', as
     assert.deepEqual(keys, [['reserves'], ['reserve-counts'], ['reserve-lists']]);
 });
 
+test('reservation badge labels preserve primary and unique secondary states', () => {
+    const reserve = {
+        primary: { kind: 'normal' },
+        entries: [{ kind: 'normal' }, { kind: 'skip' }, { kind: 'skip' }, { kind: 'overlap' }],
+    };
+    assert.equal(reserves.reserveKindLabel('normal'), '予約');
+    assert.equal(reserves.reserveKindLabel('normal', '予約済み'), '予約済み');
+    assert.equal(reserves.reserveSecondaryLabel(reserve), '除外あり・重複あり');
+    assert.equal(reserves.reserveSummaryLabel(reserve, '予約済み'), '予約済み＋除外あり・重複あり');
+    assert.equal(
+        reserves.reserveSummaryLabel({ primary: { kind: 'conflict' }, entries: [{ kind: 'conflict' }] }),
+        '競合',
+    );
+});
+
 test('manual reservation history restores only its original route', () => {
     sessionValues.clear();
     const snapshot = {

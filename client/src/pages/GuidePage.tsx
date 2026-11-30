@@ -57,7 +57,7 @@ import { useNotifications } from '../core/notifications/Notifications';
 import { channelTypeLabel, createProgramSearchKeyword, genreNames, normalizeChannelFilter } from '../core/program';
 import { withBasePath } from '../core/path';
 import { createProgramSearchPath } from '../core/search/route';
-import { invalidateReserveQueries, removeReserveByKind, type ReserveKind } from '../core/reserves';
+import { invalidateReserveQueries, removeReserveByKind, type ReserveKind, reserveKindLabel, reserveSecondaryLabel, reserveSummaryLabel } from '../core/reserves';
 import { loadGuideScrollPosition, rememberGuideScrollPosition } from '../core/scrollRestoration';
 import { useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
 import {
@@ -187,21 +187,6 @@ export function reserveIndex(
         result.set(programId, { primary: entries[0], entries });
     });
     return result;
-}
-
-function reserveLabel(kind: ReserveKind): string {
-    return { normal: '予約', conflict: '競合', skip: '除外', overlap: '重複' }[kind];
-}
-
-function reserveSecondaryLabel(reserve: ProgramReserve): string | undefined {
-    const secondaryKinds = Array.from(new Set(reserve.entries.map(entry => entry.kind))).filter(kind => kind !== reserve.primary.kind);
-    if (secondaryKinds.length === 0) return undefined;
-    return secondaryKinds.map(kind => `${reserveLabel(kind)}あり`).join('・');
-}
-
-function reserveSummaryLabel(reserve: ProgramReserve): string {
-    const secondary = reserveSecondaryLabel(reserve);
-    return secondary === undefined ? reserveLabel(reserve.primary.kind) : `${reserveLabel(reserve.primary.kind)}＋${secondary}`;
 }
 
 function GuideChannelHeader({
@@ -571,7 +556,7 @@ export function GuideProgramDialog({
                                             : reservationUsers.isPending
                                               ? 'ユーザー読込中…'
                                               : (reservationUserName ?? (entry.item.userId === undefined ? 'ユーザー未指定' : `ユーザーID: ${entry.item.userId}`));
-                                        return <Chip key={`${entry.kind}-${entry.item.reserveId}`} variant="outlined" label={`${userLabel}・${reserveLabel(entry.kind)}`} />;
+                                        return <Chip key={`${entry.kind}-${entry.item.reserveId}`} variant="outlined" label={`${userLabel}・${reserveKindLabel(entry.kind)}`} />;
                                     })}
                                     {actionableReserve === undefined && (
                                         <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>

@@ -7,6 +7,28 @@ export type ReserveUserId = Exclude<ActiveUserId, null>;
 
 export type ReserveKind = 'normal' | 'conflict' | 'skip' | 'overlap';
 
+type ReserveNormalLabel = '予約' | '予約済み';
+
+export function reserveKindLabel(kind: ReserveKind, normalLabel: ReserveNormalLabel = '予約'): string {
+    return { normal: normalLabel, conflict: '競合', skip: '除外', overlap: '重複' }[kind];
+}
+
+type ReserveBadgeSummary = {
+    primary: { kind: ReserveKind };
+    entries: readonly { kind: ReserveKind }[];
+};
+
+export function reserveSecondaryLabel(reserve: ReserveBadgeSummary, normalLabel: ReserveNormalLabel = '予約'): string | undefined {
+    const secondaryKinds = Array.from(new Set(reserve.entries.map(entry => entry.kind))).filter(kind => kind !== reserve.primary.kind);
+    if (secondaryKinds.length === 0) return undefined;
+    return secondaryKinds.map(kind => `${reserveKindLabel(kind, normalLabel)}あり`).join('・');
+}
+
+export function reserveSummaryLabel(reserve: ReserveBadgeSummary, normalLabel: ReserveNormalLabel = '予約'): string {
+    const secondary = reserveSecondaryLabel(reserve, normalLabel);
+    return secondary === undefined ? reserveKindLabel(reserve.primary.kind, normalLabel) : `${reserveKindLabel(reserve.primary.kind, normalLabel)}＋${secondary}`;
+}
+
 type ReserveMutationApi = Pick<typeof api, 'cancelReserve' | 'removeReserveSkip' | 'removeReserveOverlap'>;
 
 export function removeReserveByKind(client: ReserveMutationApi, reserveId: ReserveId, kind: ReserveKind): Promise<void> {

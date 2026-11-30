@@ -41,6 +41,7 @@ import { api } from '../core/api/queries';
 import { ruleEncodePriorityChannelIds } from '../core/channels';
 import { useNotifications } from '../core/notifications/Notifications';
 import { channelName, channelTypeLabel, formatProgramDate, formatProgramTime, genreNames, programDuration, searchableGenreItems, subGenreNames, weekItems } from '../core/program';
+import { reserveSummaryLabel } from '../core/reserves';
 import {
     createDefaultSearchForm,
     fromSearchOption,
@@ -55,7 +56,7 @@ import { type AnimeReturnContext, parseProgramSearchRoute } from '../core/search
 import { secondsToTime } from '../core/search/timeRule';
 import { clearSearchHistory, loadSearchHistory, saveSearchHistory } from '../core/storage/search';
 import { useSettings } from '../core/storage/settings';
-import { GuideProgramDialog, reserveIndex, type ProgramReserve } from './GuidePage';
+import { GuideProgramDialog, reserveIndex } from './GuidePage';
 
 function animeDetailReturnPath(context: AnimeReturnContext): string {
     const params = new URLSearchParams();
@@ -85,13 +86,6 @@ function KeywordOptions({ value, onChange }: { value: KeywordFields; onChange: (
             ))}
         </Stack>
     );
-}
-
-function reserveLabel(reserve: ProgramReserve): string {
-    const labels = { normal: '予約済み', conflict: '競合', skip: '除外', overlap: '重複' } as const;
-    const primary = reserve.primary.kind;
-    const secondary = Array.from(new Set(reserve.entries.map(entry => entry.kind))).filter(kind => kind !== primary);
-    return secondary.length === 0 ? labels[primary] : `${labels[primary]}＋${secondary.map(kind => `${labels[kind]}あり`).join('・')}`;
 }
 
 function timeReserveStatus(item: ReserveItem): { label: string; color: 'error' | 'default' | 'primary' } | null {
@@ -894,7 +888,11 @@ export function SearchPage(): ReactNode {
                                                         {program.name}
                                                     </Typography>
                                                     {reserve !== undefined && (
-                                                        <Chip size="small" color={reserve.primary.kind === 'conflict' ? 'error' : 'primary'} label={reserveLabel(reserve)} />
+                                                        <Chip
+                                                            size="small"
+                                                            color={reserve.primary.kind === 'conflict' ? 'error' : 'primary'}
+                                                            label={reserveSummaryLabel(reserve, '予約済み')}
+                                                        />
                                                     )}
                                                 </Stack>
                                                 <Typography variant="body2" color="text.secondary">
