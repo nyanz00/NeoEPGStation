@@ -48,7 +48,7 @@ import { useNotifications } from '../core/notifications/Notifications';
 import { withBasePath } from '../core/path';
 import { createRecordedRelatedSearchOption, getRecordedVideoPlaylistURL, getRecordedVideoSchemeURL, loadKodiHost, saveKodiHost } from '../core/media/recorded';
 import { formatProgramDate, formatProgramTime, programDuration, programGenrePathLabels } from '../core/program';
-import { loadAddEncodeSettings, saveAddEncodeSettings } from '../core/storage/encode';
+import { useManualEncodeSettings } from '../core/storage/useManualEncodeSettings';
 import { useSettings } from '../core/storage/settings';
 import { useViewerProfile } from '../core/storage/viewerProfile';
 
@@ -341,7 +341,6 @@ export function RecordedDetailPage(): ReactNode {
     const viewerProfile = useViewerProfile();
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
-    const [initialEncodeSettings] = useState(loadAddEncodeSettings);
     const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
     const [encodeOpen, setEncodeOpen] = useState(false);
     const [thumbnailOpen, setThumbnailOpen] = useState(false);
@@ -353,25 +352,7 @@ export function RecordedDetailPage(): ReactNode {
     const [dropLogText, setDropLogText] = useState('');
     const [dropLogLoading, setDropLogLoading] = useState(false);
     const [sourceVideoFileId, setSourceVideoFileId] = useState<VideoFileId | ''>('');
-    const [mode, setMode] = useState(initialEncodeSettings.encodeMode ?? '');
-    const [sameDirectory, setSameDirectory] = useState(initialEncodeSettings.isSaveSameDirectory);
-    const [parentDir, setParentDir] = useState(initialEncodeSettings.parentDirectory ?? '');
     const [directory, setDirectory] = useState('');
-    const [removeOriginal, setRemoveOriginal] = useState(initialEncodeSettings.removeOriginal);
-    const [updateThumbnail, setUpdateThumbnail] = useState(initialEncodeSettings.updateThumbnail);
-    const persistEncodeSettings = (): void => {
-        saveAddEncodeSettings({
-            encodeMode: mode.length > 0 ? mode : null,
-            parentDirectory: parentDir.length > 0 ? parentDir : null,
-            isSaveSameDirectory: sameDirectory,
-            removeOriginal,
-            updateThumbnail,
-        });
-    };
-    const closeEncodeDialog = (): void => {
-        persistEncodeSettings();
-        setEncodeOpen(false);
-    };
     const recordedDetailKey = ['recorded-detail', recordedId, settings.isHalfWidthDisplayed] as const;
     const recorded = useQuery({
         queryKey: recordedDetailKey,
@@ -380,6 +361,24 @@ export function RecordedDetailPage(): ReactNode {
     });
     const channels = useQuery({ queryKey: ['channels'], queryFn: api.getChannels, staleTime: 60_000 });
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
+    const {
+        mode,
+        setMode,
+        sameDirectory,
+        setSameDirectory,
+        parentDir,
+        setParentDir,
+        removeOriginal,
+        setRemoveOriginal,
+        updateThumbnail,
+        setUpdateThumbnail,
+        persist,
+        buildOption,
+    } = useManualEncodeSettings(config.data);
+    const closeEncodeDialog = (): void => {
+        persist();
+        setEncodeOpen(false);
+    };
     const annictEpisodeKey = ['recorded-annict-episode', recordedId, viewerProfile.profileId] as const;
     const annictEpisode = useQuery({
         queryKey: annictEpisodeKey,
@@ -471,13 +470,6 @@ export function RecordedDetailPage(): ReactNode {
         const videoFiles = item.videoFiles ?? [];
         setSourceVideoFileId(current => (current !== '' && videoFiles.some(video => video.id === current) ? current : (videoFiles[0]?.id ?? '')));
     }, [recorded.data]);
-    useEffect(() => {
-        const data = config.data;
-        if (data === undefined) return;
-        setMode(current => (data.encode.includes(current) ? current : (data.encode[0] ?? '')));
-        setParentDir(current => (data.recorded.includes(current) ? current : (data.recorded[0] ?? '')));
-    }, [config.data]);
-
     if (!Number.isSafeInteger(recordedId))
         return (
             <Typography color="error" sx={{ p: 3 }}>
@@ -963,20 +955,8 @@ export function RecordedDetailPage(): ReactNode {
                         disabled={!canEncode || addEncode.isPending}
                         onClick={() => {
                             if (!sourceVideoFileExists) return;
-                            persistEncodeSettings();
-                            const option: AddManualEncodeProgramOption = {
-                                recordedId,
-                                sourceVideoFileId,
-                                mode,
-                                removeOriginal,
-                                updateThumbnail,
-                                isSaveSameDirectory: sameDirectory,
-                            };
-                            if (!sameDirectory) {
-                                option.parentDir = parentDir;
-                                if (directory.trim().length > 0) option.directory = directory.trim();
-                            }
-                            addEncode.mutate(option);
+                            persist();
+                            addEncode.mutate(buildOption(recordedId, sourceVideoFileId, directory));
                         }}
                     >
                         追加

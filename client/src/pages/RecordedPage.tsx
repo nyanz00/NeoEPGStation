@@ -79,7 +79,7 @@ import { useNotifications } from '../core/notifications/Notifications';
 import { withBasePath } from '../core/path';
 import { formatProgramTime, genreNames, programDuration } from '../core/program';
 import type { ActiveUserId } from '../core/storage/activeUser';
-import { loadAddEncodeSettings, saveAddEncodeSettings } from '../core/storage/encode';
+import { useManualEncodeSettings } from '../core/storage/useManualEncodeSettings';
 import { useSettings } from '../core/storage/settings';
 
 interface RecordedFilters {
@@ -665,30 +665,29 @@ function RecordedEncodeDialog({ item, onClose, onChanged }: { item: RecordedItem
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
-    const [initialSettings] = useState(loadAddEncodeSettings);
     const [sourceVideoFileId, setSourceVideoFileId] = useState<VideoFileId | ''>('');
-    const [mode, setMode] = useState(initialSettings.encodeMode ?? '');
-    const [sameDirectory, setSameDirectory] = useState(initialSettings.isSaveSameDirectory);
-    const [parentDir, setParentDir] = useState(initialSettings.parentDirectory ?? '');
     const [directory, setDirectory] = useState('');
-    const [removeOriginal, setRemoveOriginal] = useState(initialSettings.removeOriginal);
-    const [updateThumbnail, setUpdateThumbnail] = useState(initialSettings.updateThumbnail);
+    const {
+        mode,
+        setMode,
+        sameDirectory,
+        setSameDirectory,
+        parentDir,
+        setParentDir,
+        removeOriginal,
+        setRemoveOriginal,
+        updateThumbnail,
+        setUpdateThumbnail,
+        persist,
+        buildOption,
+    } = useManualEncodeSettings(config.data);
     const files = item?.videoFiles ?? [];
     const sourceVideoFileExists = sourceVideoFileId !== '' && files.some(video => video.id === sourceVideoFileId);
     const canEncode = item !== null && sourceVideoFileExists && mode.length > 0 && (sameDirectory || parentDir.length > 0);
 
-    const persistSettings = (): void => {
-        saveAddEncodeSettings({
-            encodeMode: mode.length > 0 ? mode : null,
-            parentDirectory: parentDir.length > 0 ? parentDir : null,
-            isSaveSameDirectory: sameDirectory,
-            removeOriginal,
-            updateThumbnail,
-        });
-    };
     const close = (): void => {
         if (addEncode.isPending) return;
-        persistSettings();
+        persist();
         onClose();
     };
     const addEncode = useMutation({
@@ -699,7 +698,7 @@ function RecordedEncodeDialog({ item, onClose, onChanged }: { item: RecordedItem
             return api.addManualEncode(option);
         },
         onSuccess: async () => {
-            persistSettings();
+            persist();
             onClose();
             notify('エンコードキューに追加しました。', 'success');
             onChanged();
@@ -717,13 +716,6 @@ function RecordedEncodeDialog({ item, onClose, onChanged }: { item: RecordedItem
         if (item === null) return;
         setDirectory('');
     }, [item?.id]);
-    useEffect(() => {
-        const data = config.data;
-        if (data === undefined) return;
-        setMode(current => (data.encode.includes(current) ? current : (data.encode[0] ?? '')));
-        setParentDir(current => (data.recorded.includes(current) ? current : (data.recorded[0] ?? '')));
-    }, [config.data]);
-
     return (
         <Dialog
             open={item !== null}
@@ -802,19 +794,7 @@ function RecordedEncodeDialog({ item, onClose, onChanged }: { item: RecordedItem
                     disabled={!canEncode || addEncode.isPending}
                     onClick={() => {
                         if (item === null || !sourceVideoFileExists) return;
-                        const option: AddManualEncodeProgramOption = {
-                            recordedId: item.id,
-                            sourceVideoFileId,
-                            mode,
-                            removeOriginal,
-                            updateThumbnail,
-                            isSaveSameDirectory: sameDirectory,
-                        };
-                        if (!sameDirectory) {
-                            option.parentDir = parentDir;
-                            if (directory.trim().length > 0) option.directory = directory.trim();
-                        }
-                        addEncode.mutate(option);
+                        addEncode.mutate(buildOption(item.id, sourceVideoFileId, directory));
                     }}
                 >
                     追加

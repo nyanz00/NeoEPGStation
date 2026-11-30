@@ -46,7 +46,7 @@ import { createRecordedRelatedSearchOption } from '../core/media/recorded';
 import { useNotifications } from '../core/notifications/Notifications';
 import { formatProgramDate, formatProgramTime, programDuration } from '../core/program';
 import { useActiveUser } from '../core/storage/activeUser';
-import { loadAddEncodeSettings, saveAddEncodeSettings } from '../core/storage/encode';
+import { useManualEncodeSettings } from '../core/storage/useManualEncodeSettings';
 import { useSettings } from '../core/storage/settings';
 
 type DashboardColumnName = 'recording' | 'recorded' | 'reserves';
@@ -294,15 +294,23 @@ function DashboardColumn({ title, displayed, total, children, morePath, badge, e
 }
 
 function RecordedEncodeDialog({ item, open, onClose, onChanged }: { item: RecordedItem | null; open: boolean; onClose: () => void; onChanged: () => void }): ReactNode {
-    const [initialSettings] = useState(loadAddEncodeSettings);
     const [sourceVideoFileId, setSourceVideoFileId] = useState<VideoFileId | ''>('');
-    const [mode, setMode] = useState(initialSettings.encodeMode ?? '');
-    const [sameDirectory, setSameDirectory] = useState(initialSettings.isSaveSameDirectory);
-    const [parentDir, setParentDir] = useState(initialSettings.parentDirectory ?? '');
     const [directory, setDirectory] = useState('');
-    const [removeOriginal, setRemoveOriginal] = useState(initialSettings.removeOriginal);
-    const [updateThumbnail, setUpdateThumbnail] = useState(initialSettings.updateThumbnail);
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
+    const {
+        mode,
+        setMode,
+        sameDirectory,
+        setSameDirectory,
+        parentDir,
+        setParentDir,
+        removeOriginal,
+        setRemoveOriginal,
+        updateThumbnail,
+        setUpdateThumbnail,
+        persist,
+        buildOption,
+    } = useManualEncodeSettings(config.data);
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const files = item?.videoFiles ?? [];
@@ -312,22 +320,6 @@ function RecordedEncodeDialog({ item, open, onClose, onChanged }: { item: Record
         setSourceVideoFileId(item.videoFiles?.[0]?.id ?? '');
         setDirectory('');
     }, [item, open]);
-    useEffect(() => {
-        const data = config.data;
-        if (data === undefined) return;
-        setMode(current => (data.encode.includes(current) ? current : (data.encode[0] ?? '')));
-        setParentDir(current => (data.recorded.includes(current) ? current : (data.recorded[0] ?? '')));
-    }, [config.data]);
-
-    const persist = (): void => {
-        saveAddEncodeSettings({
-            encodeMode: mode.length > 0 ? mode : null,
-            parentDirectory: parentDir.length > 0 ? parentDir : null,
-            isSaveSameDirectory: sameDirectory,
-            removeOriginal,
-            updateThumbnail,
-        });
-    };
     const close = (): void => {
         persist();
         onClose();
@@ -424,19 +416,7 @@ function RecordedEncodeDialog({ item, open, onClose, onChanged }: { item: Record
                     onClick={() => {
                         if (item === null || sourceVideoFileId === '') return;
                         persist();
-                        const option: AddManualEncodeProgramOption = {
-                            recordedId: item.id,
-                            sourceVideoFileId,
-                            mode,
-                            removeOriginal,
-                            updateThumbnail,
-                            isSaveSameDirectory: sameDirectory,
-                        };
-                        if (!sameDirectory) {
-                            option.parentDir = parentDir;
-                            if (directory.trim().length > 0) option.directory = directory.trim();
-                        }
-                        addEncode.mutate(option);
+                        addEncode.mutate(buildOption(item.id, sourceVideoFileId, directory));
                     }}
                 >
                     追加
