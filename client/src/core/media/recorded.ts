@@ -1,5 +1,6 @@
 import type { Config, RecordedItem, VideoFile } from '../../../../api';
 import { withBasePath } from '../path';
+import { createProgramSearchKeyword } from '../program';
 import type { AppSettings } from '../storage/settings';
 
 type URLSchemeKind = 'video' | 'download';
@@ -88,15 +89,7 @@ export interface RecordedRelatedSearchOption {
 export function createRecordedRelatedSearchOption(item: Pick<RecordedItem, 'name' | 'ruleId'>): RecordedRelatedSearchOption {
     if (item.ruleId !== undefined) return { ruleId: item.ruleId };
 
-    const title = item.name
-        .replace(/\[.+?\]/g, ' ')
-        .replace(/\【.+?\】/g, ' ')
-        .replace(/\(.\)/g, ' ')
-        .replace(/ +/g, ' ')
-        .trim();
-    const delimiter = title.includes(' #') ? ' #' : title.includes('「') ? '「' : '';
-    const keyword = delimiter.length > 0 ? title.split(delimiter)[0] : title;
-    return { keyword: keyword.length > 0 ? keyword : title };
+    return { keyword: createProgramSearchKeyword(item.name, 'normalized') };
 }
 
 export interface RecordedStreamOption {

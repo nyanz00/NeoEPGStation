@@ -217,8 +217,8 @@ export function normalizeChannelFilter(value: string): string {
         .replace(/[\s\u3000]+/g, '');
 }
 
-/** Vue版の番組ダイアログと同じように、話数や括弧書きを除いた関連検索語を作る。 */
-export function createProgramSearchKeyword(name: string): string {
+/** 話数や括弧書きを除いた関連検索語を作る。 */
+export function createProgramSearchKeyword(name: string, fallback: 'original' | 'normalized' = 'original'): string {
     const title = name
         .replace(/\[.+?\]/g, ' ')
         .replace(/【.+?】/g, ' ')
@@ -227,5 +227,6 @@ export function createProgramSearchKeyword(name: string): string {
         .trim();
     const delimiter = title.includes(' #') ? ' #' : title.includes('「') ? '「' : '';
     const keyword = delimiter.length > 0 ? title.split(delimiter)[0] : title;
-    return keyword.length > 0 ? keyword : name.trim();
+    if (keyword.length > 0) return keyword;
+    return fallback === 'original' ? name.trim() : title;
 }

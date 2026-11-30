@@ -31,6 +31,7 @@ function loadTypeScript(relativePath, dependencies = {}) {
 const subtitles = loadTypeScript('../../client/src/core/media/subtitles.ts');
 const recorded = loadTypeScript('../../client/src/core/media/recorded.ts', {
     '../path': { withBasePath: value => `/base${value}` },
+    '../program': loadTypeScript('../../client/src/core/program.ts'),
 });
 
 const normalTrack = { subtitleIndex: 2, displayName: '日本語字幕', codecName: 'ass' };
