@@ -29,6 +29,7 @@ function loadTypeScriptModule(relativePath) {
 }
 
 const reserves = loadTypeScriptModule('client/src/core/reserves.ts');
+const reserveOptions = loadTypeScriptModule('client/src/core/reserveOptions.ts');
 const sessionValues = new Map();
 global.sessionStorage = {
     getItem: key => sessionValues.get(key) ?? null,
@@ -121,4 +122,78 @@ test('manual reservation history restores only its original route', () => {
     assert.equal(manualReserve.loadManualReserveHistory('invalid-user', '?programId=100', 100), null);
     manualReserve.clearManualReserveHistory('entry-key');
     assert.equal(manualReserve.loadManualReserveHistory('entry-key', '?programId=100', 100), null);
+});
+
+test('reservation save options omit empty values and trim directory fields', () => {
+    assert.deepEqual(
+        reserveOptions.buildReserveSaveOption({
+            parentDirectoryName: 'recorded',
+            directory: '  anime  ',
+            recordedFormat: ' m2ts ',
+        }),
+        { parentDirectoryName: 'recorded', directory: 'anime', recordedFormat: 'm2ts' },
+    );
+    assert.equal(
+        reserveOptions.buildReserveSaveOption({ parentDirectoryName: '', directory: '  ', recordedFormat: '' }),
+        undefined,
+    );
+});
+
+test('rule encode options preserve numbered gaps and channel compatibility fields', () => {
+    const option = reserveOptions.buildReserveEncodeOption(
+        [
+            { mode: '', channelIds: [], parentDirectoryName: '', directory: '' },
+            { mode: 'h264', channelIds: [101, 102], parentDirectoryName: 'encoded', directory: '  second  ' },
+            { mode: 'h265', channelIds: [303], parentDirectoryName: '', directory: '' },
+        ],
+        { deleteOriginal: true, updateThumbnail: false, startDelayMinutes: 7 },
+    );
+    assert.deepEqual(option, {
+        isDeleteOriginalAfterEncode: true,
+        updateThumbnail: false,
+        startDelayMinutes: 7,
+        mode2: 'h264',
+        channelIds2: [101, 102],
+        encodeParentDirectoryName2: 'encoded',
+        directory2: 'second',
+        mode3: 'h265',
+        channelIds3: [303],
+        channelId3: 303,
+    });
+    assert.equal(Object.hasOwn(option, 'mode1'), false);
+});
+
+test('manual encode options omit rule-only channel and delay fields', () => {
+    const option = reserveOptions.buildReserveEncodeOption(
+        [
+            { mode: 'h264', parentDirectoryName: 'encoded', directory: '  manual  ' },
+            { mode: '', parentDirectoryName: '', directory: '' },
+            { mode: '', parentDirectoryName: '', directory: '' },
+        ],
+        { deleteOriginal: false, updateThumbnail: true },
+    );
+    assert.deepEqual(option, {
+        isDeleteOriginalAfterEncode: false,
+        updateThumbnail: true,
+        mode1: 'h264',
+        encodeParentDirectoryName1: 'encoded',
+        directory1: 'manual',
+    });
+    assert.equal(Object.hasOwn(option, 'channelIds1'), false);
+    assert.equal(Object.hasOwn(option, 'channelId1'), false);
+    assert.equal(Object.hasOwn(option, 'startDelayMinutes'), false);
+});
+
+test('empty encode slots omit the entire encode option', () => {
+    assert.equal(
+        reserveOptions.buildReserveEncodeOption(
+            [
+                { mode: '', parentDirectoryName: '', directory: '' },
+                { mode: '', parentDirectoryName: '', directory: '' },
+                { mode: '', parentDirectoryName: '', directory: '' },
+            ],
+            { deleteOriginal: true, updateThumbnail: true, startDelayMinutes: 0 },
+        ),
+        undefined,
+    );
 });

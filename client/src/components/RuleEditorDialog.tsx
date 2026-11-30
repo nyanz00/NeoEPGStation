@@ -26,6 +26,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { api } from '../core/api/queries';
 import { sortRuleEncodeChannels } from '../core/channels';
 import { useNotifications } from '../core/notifications/Notifications';
+import { buildReserveEncodeOption, buildReserveSaveOption } from '../core/reserveOptions';
 import { mergeTimeRuleConditions, secondsToTime, timeRuleRangeSeconds } from '../core/search/timeRule';
 import { useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
 import { useSettings } from '../core/storage/settings';
@@ -132,35 +133,6 @@ function initialState(rule: Rule | undefined, activeUser: ActiveUserId, settings
         encodeStartDelayMinutes: encodeStartDelayMinutes === 0 ? '' : encodeStartDelayMinutes.toString(10),
         copyKeywordToDirectory: rule === undefined && settings.isEnableCopyKeywordToDirectory,
     };
-}
-
-function buildSaveOption(state: RuleEditorState): ReserveSaveOption | undefined {
-    const option: ReserveSaveOption = {};
-    if (state.parentDirectoryName.length > 0) option.parentDirectoryName = state.parentDirectoryName;
-    if (state.directory.trim().length > 0) option.directory = state.directory.trim();
-    if (state.recordedFormat.trim().length > 0) option.recordedFormat = state.recordedFormat.trim();
-    return Object.keys(option).length === 0 ? undefined : option;
-}
-
-function buildEncodeOption(state: RuleEditorState): ReserveEncodedOption | undefined {
-    if (state.encodes.every(item => item.mode.length === 0)) return undefined;
-    const option: ReserveEncodedOption = {
-        isDeleteOriginalAfterEncode: state.deleteOriginal,
-        updateThumbnail: state.updateThumbnail,
-        startDelayMinutes: Number(state.encodeStartDelayMinutes),
-    };
-    state.encodes.forEach((item, offset) => {
-        if (item.mode.length === 0) return;
-        const index = (offset + 1) as 1 | 2 | 3;
-        option[`mode${index}`] = item.mode;
-        if (item.channelIds.length > 0) {
-            option[`channelIds${index}`] = item.channelIds;
-            if (item.channelIds.length === 1) option[`channelId${index}`] = item.channelIds[0];
-        }
-        if (item.parentDirectoryName.length > 0) option[`encodeParentDirectoryName${index}`] = item.parentDirectoryName;
-        if (item.directory.trim().length > 0) option[`directory${index}`] = item.directory.trim();
-    });
-    return option;
 }
 
 function applyBulkDirectoryDefaults(
@@ -316,8 +288,12 @@ export function RuleEditorDialog({
                 avoidDuplicate: state.avoidDuplicate,
                 periodToAvoidDuplicate: period,
             };
-            const commonSaveOption = buildSaveOption(state);
-            const commonEncodeOption = buildEncodeOption(state);
+            const commonSaveOption = buildReserveSaveOption(state);
+            const commonEncodeOption = buildReserveEncodeOption(state.encodes, {
+                deleteOriginal: state.deleteOriginal,
+                updateThumbnail: state.updateThumbnail,
+                startDelayMinutes: encodeStartDelayMinutes,
+            });
 
             if (bulkTargets !== undefined) {
                 if (bulkTargets.length === 0) throw new Error('追加する作品がありません');

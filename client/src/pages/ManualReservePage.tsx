@@ -18,7 +18,7 @@ import {
     Typography,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { EditManualReserveOption, ManualReserveOption, ReserveEncodedOption, ReserveItem, ReserveSaveOption, ScheduleProgramItem } from '../../../api';
+import type { EditManualReserveOption, ManualReserveOption, ReserveItem, ScheduleProgramItem } from '../../../api';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
@@ -28,6 +28,7 @@ import { api } from '../core/api/queries';
 import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
 import { invalidateReserveQueries } from '../core/reserves';
+import { buildReserveEncodeOption, buildReserveSaveOption } from '../core/reserveOptions';
 import {
     clearManualReserveHistory,
     loadManualReserveHistory,
@@ -107,26 +108,15 @@ function editorState(item: ReserveItem): EditorState {
 }
 
 function buildOption(state: EditorState): EditManualReserveOption {
-    const saveOption: ReserveSaveOption = {};
-    if (state.parentDirectoryName.length > 0) saveOption.parentDirectoryName = state.parentDirectoryName;
-    if (state.directory.trim().length > 0) saveOption.directory = state.directory.trim();
-    if (state.recordedFormat.trim().length > 0) saveOption.recordedFormat = state.recordedFormat.trim();
-
-    let encodeOption: ReserveEncodedOption | undefined;
-    if (state.encodes.some(encode => encode.mode.length > 0)) {
-        encodeOption = { isDeleteOriginalAfterEncode: state.deleteOriginal, updateThumbnail: state.updateThumbnail };
-        state.encodes.forEach((encode, offset) => {
-            if (encode.mode.length === 0) return;
-            const index = (offset + 1) as 1 | 2 | 3;
-            encodeOption![`mode${index}`] = encode.mode;
-            if (encode.parentDirectoryName.length > 0) encodeOption![`encodeParentDirectoryName${index}`] = encode.parentDirectoryName;
-            if (encode.directory.trim().length > 0) encodeOption![`directory${index}`] = encode.directory.trim();
-        });
-    }
+    const saveOption = buildReserveSaveOption(state);
+    const encodeOption = buildReserveEncodeOption(state.encodes, {
+        deleteOriginal: state.deleteOriginal,
+        updateThumbnail: state.updateThumbnail,
+    });
     return {
         allowEndLack: state.allowEndLack,
         userId: typeof state.userId === 'number' ? state.userId : undefined,
-        saveOption: Object.keys(saveOption).length === 0 ? undefined : saveOption,
+        saveOption,
         encodeOption,
     };
 }
