@@ -40,6 +40,7 @@ import { RecordedDropInfo } from '../components/RecordedDropInfo';
 import { RecordedItemActions } from '../components/RecordedItemActions';
 import { ReserveProgramDialog } from '../components/ReserveProgramDialog';
 import { programDialogClose, programDialogFields, programDialogPaper } from '../components/programDialogStyles';
+import { recordingListQueryOptions, reserveCountQueryOptions, reserveListQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
 import { appIconAssetUrl, getAppIconSet } from '../core/icons/appIcons';
 import { createRecordedRelatedSearchOption } from '../core/media/recorded';
@@ -465,36 +466,13 @@ export function DashboardPage(): ReactNode {
         }),
         [page, searchParams, settings.isHalfWidthDisplayed, settings.recordedLength, userId],
     );
+    const listScope = { userId, isHalfWidth: settings.isHalfWidthDisplayed };
     const [recording, recorded, reserves, reserveCounts, channels] = useQueries({
         queries: [
-            {
-                queryKey: ['recording', page, userId, settings.isHalfWidthDisplayed, settings.recordingLength],
-                queryFn: () =>
-                    api.getRecording({ isHalfWidth: settings.isHalfWidthDisplayed, userId, offset: (page - 1) * settings.recordingLength, limit: settings.recordingLength }),
-            },
+            recordingListQueryOptions({ ...listScope, page, pageSize: settings.recordingLength }),
             { queryKey: ['recorded', recordedOption], queryFn: () => api.getRecorded(recordedOption) },
-            {
-                queryKey: ['reserves', 'normal', userId, page, settings.isHalfWidthDisplayed, settings.reservesLength],
-                queryFn: () =>
-                    api.getReserves({
-                        type: 'normal',
-                        isHalfWidth: settings.isHalfWidthDisplayed,
-                        userId,
-                        offset: (page - 1) * settings.reservesLength,
-                        limit: settings.reservesLength,
-                    }),
-            },
-            {
-                queryKey: ['reserves', 'count', 'conflict', userId, settings.isHalfWidthDisplayed],
-                queryFn: () =>
-                    api.getReserves({
-                        type: 'conflict',
-                        isHalfWidth: settings.isHalfWidthDisplayed,
-                        userId,
-                        offset: 0,
-                        limit: 1,
-                    }),
-            },
+            reserveListQueryOptions({ ...listScope, type: 'normal', page, pageSize: settings.reservesLength }),
+            reserveCountQueryOptions({ ...listScope, type: 'conflict' }),
             { queryKey: ['channels'], queryFn: api.getChannels, staleTime: 60_000 },
         ],
     });

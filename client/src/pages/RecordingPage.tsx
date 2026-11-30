@@ -32,6 +32,7 @@ import { ProgramThumbnail } from '../components/ProgramThumbnail';
 import { RecordedItemActions } from '../components/RecordedItemActions';
 import { programDialogPaper } from '../components/programDialogStyles';
 import { VueCompatiblePagination } from '../components/VueCompatiblePagination';
+import { recordingListQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
 import { createRecordedRelatedSearchOption } from '../core/media/recorded';
 import { useNotifications } from '../core/notifications/Notifications';
@@ -183,16 +184,14 @@ export function RecordingPage(): ReactNode {
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const channels = useQuery({ queryKey: ['channels'], queryFn: api.getChannels, staleTime: 60_000 });
-    const recording = useQuery({
-        queryKey: ['recording', page, scopedUserId, settings.isHalfWidthDisplayed, settings.recordingLength],
-        queryFn: () =>
-            api.getRecording({
-                isHalfWidth: settings.isHalfWidthDisplayed,
-                userId: scopedUserId,
-                offset: (page - 1) * settings.recordingLength,
-                limit: settings.recordingLength,
-            }),
-    });
+    const recording = useQuery(
+        recordingListQueryOptions({
+            page,
+            userId: scopedUserId,
+            isHalfWidth: settings.isHalfWidthDisplayed,
+            pageSize: settings.recordingLength,
+        }),
+    );
     const recordingDropStatus = useQuery({
         queryKey: ['recording-drop-status'],
         queryFn: api.getRecordingDropStatus,

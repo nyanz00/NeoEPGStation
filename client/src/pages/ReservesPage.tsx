@@ -41,6 +41,7 @@ import { ReserveProgramDialog } from '../components/ReserveProgramDialog';
 import { UserSelector } from '../components/UserSelector';
 import { VueCompatiblePagination } from '../components/VueCompatiblePagination';
 import { programDialogPaper } from '../components/programDialogStyles';
+import { reserveCountQueryOptions, reserveListQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
 import { useNotifications } from '../core/notifications/Notifications';
 import { channelName, formatProgramDate, formatProgramTime, programDuration } from '../core/program';
@@ -198,31 +199,11 @@ export function ReservesPage(): ReactNode {
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const channels = useQuery({ queryKey: ['channels'], queryFn: api.getChannels, staleTime: 60_000 });
-    const selectedUserId = typeof userId === 'number' ? userId : undefined;
+    const listScope = { userId: typeof userId === 'number' ? userId : undefined, isHalfWidth: settings.isHalfWidthDisplayed };
     const typeCounts = useQueries({
-        queries: reserveTypes.map(item => ({
-            queryKey: ['reserves', 'count', item.value, selectedUserId, settings.isHalfWidthDisplayed],
-            queryFn: () =>
-                api.getReserves({
-                    type: item.value,
-                    isHalfWidth: settings.isHalfWidthDisplayed,
-                    userId: selectedUserId,
-                    offset: 0,
-                    limit: 1,
-                }),
-        })),
+        queries: reserveTypes.map(item => reserveCountQueryOptions({ ...listScope, type: item.value })),
     });
-    const reserves = useQuery({
-        queryKey: ['reserves', type, selectedUserId, page, settings.isHalfWidthDisplayed, settings.reservesLength],
-        queryFn: () =>
-            api.getReserves({
-                type,
-                isHalfWidth: settings.isHalfWidthDisplayed,
-                userId: selectedUserId,
-                offset: (page - 1) * settings.reservesLength,
-                limit: settings.reservesLength,
-            }),
-    });
+    const reserves = useQuery(reserveListQueryOptions({ ...listScope, type, page, pageSize: settings.reservesLength }));
     const pageCount = Math.max(1, Math.ceil((reserves.data?.total ?? 0) / settings.reservesLength));
     const countFor = (value: ReserveViewType): number | undefined => typeCounts[reserveTypes.findIndex(item => item.value === value)]?.data?.total;
 
