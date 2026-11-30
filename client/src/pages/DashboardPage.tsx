@@ -84,7 +84,6 @@ function RecordedDashboardCard({
     onEncode,
     onStop,
     onChanged,
-    onDeleted,
 }: {
     item: RecordedItem;
     channel?: ChannelItem;
@@ -95,7 +94,6 @@ function RecordedDashboardCard({
     onEncode: () => void;
     onStop: () => void;
     onChanged: () => void;
-    onDeleted: () => void;
 }): ReactNode {
     const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
     const thumbnailId = item.thumbnails?.[0];
@@ -151,7 +149,6 @@ function RecordedDashboardCard({
                 onEncode={onEncode}
                 onStop={item.isRecording || item.isEncoding ? onStop : undefined}
                 onChanged={onChanged}
-                onDeleted={onDeleted}
             />
         </Card>
     );
@@ -506,8 +503,8 @@ export function DashboardPage(): ReactNode {
         const previous = dashboardScrollPositions.get(location.key) ?? { recording: 0, recorded: 0, reserves: 0 };
         dashboardScrollPositions.set(location.key, { ...previous, [name]: scrollTop });
     };
-    const refreshRecorded = (): void => {
-        void Promise.all([queryClient.invalidateQueries({ queryKey: ['recording'] }), queryClient.invalidateQueries({ queryKey: ['recorded'] })]);
+    const refreshRecording = (): void => {
+        void queryClient.invalidateQueries({ queryKey: ['recording'] });
     };
     const stopRecording = useMutation({
         mutationFn: (item: RecordedItem) => (item.isRecording ? api.stopRecording(item.id) : api.stopRecordedEncode(item.id)),
@@ -618,8 +615,7 @@ export function DashboardPage(): ReactNode {
                             onSearch={() => openRelatedRecorded(item)}
                             onEncode={() => setEncodeTarget(item)}
                             onStop={() => stopRecording.mutate(item)}
-                            onChanged={refreshRecorded}
-                            onDeleted={refreshRecorded}
+                            onChanged={refreshRecording}
                         />
                     ))}
                     {recording.data?.records.length === 0 && <Typography color="text.secondary">録画中の番組はありません</Typography>}
@@ -648,8 +644,7 @@ export function DashboardPage(): ReactNode {
                             onSearch={() => openRelatedRecorded(item)}
                             onEncode={() => setEncodeTarget(item)}
                             onStop={() => stopRecording.mutate(item)}
-                            onChanged={refreshRecorded}
-                            onDeleted={refreshRecorded}
+                            onChanged={refreshRecording}
                         />
                     ))}
                     {recorded.data?.records.length === 0 && <Typography color="text.secondary">録画済み番組はありません</Typography>}
@@ -687,7 +682,7 @@ export function DashboardPage(): ReactNode {
                 </DashboardColumn>
             </Box>
 
-            <RecordedEncodeDialog item={encodeTarget} open={encodeTarget !== null} onClose={() => setEncodeTarget(null)} onChanged={refreshRecorded} />
+            <RecordedEncodeDialog item={encodeTarget} open={encodeTarget !== null} onClose={() => setEncodeTarget(null)} onChanged={refreshRecording} />
 
             <Menu
                 anchorEl={reserveMenuTarget?.anchor ?? null}

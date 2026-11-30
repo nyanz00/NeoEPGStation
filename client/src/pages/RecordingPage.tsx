@@ -57,7 +57,6 @@ function RecordingCard({
     onSearch,
     onStop,
     onChanged,
-    onDeleted,
 }: {
     item: RecordedItem;
     channel?: ChannelItem;
@@ -68,7 +67,6 @@ function RecordingCard({
     onSearch: () => void;
     onStop: () => void;
     onChanged: () => void;
-    onDeleted: () => void;
 }): ReactNode {
     const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
     const drop = item.dropLogFile;
@@ -163,7 +161,6 @@ function RecordingCard({
                 onEncode={() => undefined}
                 onStop={onStop}
                 onChanged={onChanged}
-                onDeleted={onDeleted}
             />
         </Card>
     );
@@ -472,7 +469,6 @@ export function RecordingPage(): ReactNode {
                                     onSearch={() => openRelatedRecorded(item)}
                                     onStop={() => setStopTargets([item])}
                                     onChanged={() => void queryClient.invalidateQueries({ queryKey: ['recording'] })}
-                                    onDeleted={() => void queryClient.invalidateQueries({ queryKey: ['recording'] })}
                                 />
                             );
                         })}

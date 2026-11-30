@@ -456,8 +456,6 @@ function RecordedCard({
     onStop,
     onSelect,
     onSearch,
-    onChanged,
-    onDeleted,
 }: {
     item: RecordedItem;
     channel: string;
@@ -472,8 +470,6 @@ function RecordedCard({
     onStop: () => void;
     onSelect: () => void;
     onSearch: () => void;
-    onChanged: () => void;
-    onDeleted: () => void;
 }): ReactNode {
     const [anchor, setAnchor] = useState<HTMLElement | null>(null);
     const thumbnail = item.thumbnails?.[0];
@@ -575,8 +571,6 @@ function RecordedCard({
                 onSearch={onSearch}
                 onEncode={onEncode}
                 onStop={item.isEncoding ? onStop : undefined}
-                onChanged={onChanged}
-                onDeleted={onDeleted}
             />
         </Card>
     );
@@ -594,8 +588,6 @@ function RecordedTableRow({
     onStop,
     onSelect,
     onSearch,
-    onChanged,
-    onDeleted,
 }: {
     item: RecordedItem;
     channel: string;
@@ -608,8 +600,6 @@ function RecordedTableRow({
     onStop: () => void;
     onSelect: () => void;
     onSearch: () => void;
-    onChanged: () => void;
-    onDeleted: () => void;
 }): ReactNode {
     const [anchor, setAnchor] = useState<HTMLElement | null>(null);
     return (
@@ -653,15 +643,13 @@ function RecordedTableRow({
                     onSearch={onSearch}
                     onEncode={onEncode}
                     onStop={item.isEncoding ? onStop : undefined}
-                    onChanged={onChanged}
-                    onDeleted={onDeleted}
                 />
             </TableCell>
         </TableRow>
     );
 }
 
-function RecordedEncodeDialog({ item, onClose, onChanged }: { item: RecordedItem | null; onClose: () => void; onChanged: () => void }): ReactNode {
+function RecordedEncodeDialog({ item, onClose }: { item: RecordedItem | null; onClose: () => void }): ReactNode {
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
@@ -701,7 +689,6 @@ function RecordedEncodeDialog({ item, onClose, onChanged }: { item: RecordedItem
             persist();
             onClose();
             notify('エンコードキューに追加しました。', 'success');
-            onChanged();
             await Promise.all([queryClient.invalidateQueries({ queryKey: ['encode'] }), queryClient.invalidateQueries({ queryKey: ['recorded'] })]);
         },
         onError: error => notify(`エンコードを追加できません: ${error.message}`, 'error'),
@@ -1473,13 +1460,6 @@ export function RecordedPage(): ReactNode {
                                             const option = createRecordedRelatedSearchOption(item);
                                             applyFilters({ ...emptyFilters, keyword: option.keyword ?? '', ruleId: option.ruleId ?? '' });
                                         }}
-                                        onChanged={() => void queryClient.invalidateQueries({ queryKey: ['recorded'] })}
-                                        onDeleted={() => {
-                                            void Promise.all([
-                                                queryClient.invalidateQueries({ queryKey: ['recorded'] }),
-                                                queryClient.invalidateQueries({ queryKey: ['recorded-options'] }),
-                                            ]);
-                                        }}
                                     />
                                 ))}
                             </TableBody>
@@ -1513,13 +1493,6 @@ export function RecordedPage(): ReactNode {
                                     const option = createRecordedRelatedSearchOption(item);
                                     applyFilters({ ...emptyFilters, keyword: option.keyword ?? '', ruleId: option.ruleId ?? '' });
                                 }}
-                                onChanged={() => void queryClient.invalidateQueries({ queryKey: ['recorded'] })}
-                                onDeleted={() => {
-                                    void Promise.all([
-                                        queryClient.invalidateQueries({ queryKey: ['recorded'] }),
-                                        queryClient.invalidateQueries({ queryKey: ['recorded-options'] }),
-                                    ]);
-                                }}
                             />
                         ))}
                     </Box>
@@ -1527,7 +1500,7 @@ export function RecordedPage(): ReactNode {
                 {!editMode && totalPages > 1 && <VueCompatiblePagination count={totalPages} page={page} onChange={(_event, value) => changePage(value)} sx={{ my: 2 }} />}
             </Box>
 
-            <RecordedEncodeDialog item={encodeTarget} onClose={() => setEncodeTarget(null)} onChanged={() => void queryClient.invalidateQueries({ queryKey: ['recorded'] })} />
+            <RecordedEncodeDialog item={encodeTarget} onClose={() => setEncodeTarget(null)} />
             {bulkEncodeTargets !== null && <RecordedBulkEncodeDialog items={bulkEncodeTargets} onClose={() => setBulkEncodeTargets(null)} onCompleted={onBulkEncodeCompleted} />}
             <Dialog
                 open={bulkActionsOpen}

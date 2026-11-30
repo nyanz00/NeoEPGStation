@@ -43,7 +43,7 @@ export function RecordedItemActions({
     onStop,
     onSubtitle,
     onChanged,
-    onDeleted,
+    onDeleted = onChanged,
     includeDownload = false,
     detailActionOrder = false,
 }: {
@@ -55,8 +55,8 @@ export function RecordedItemActions({
     onThumbnail?: () => void;
     onStop?: () => void;
     onSubtitle?: () => void;
-    onChanged: () => void;
-    onDeleted: () => void;
+    onChanged?: () => void;
+    onDeleted?: () => void;
     includeDownload?: boolean;
     detailActionOrder?: boolean;
 }): ReactNode {
@@ -110,11 +110,13 @@ export function RecordedItemActions({
         setDeleteOpen(true);
     };
 
+    const refreshListAndFilters = () => Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
+
     const protect = useMutation({
         mutationFn: () => (item.isProtected ? api.unprotectRecorded(item.id) : api.protectRecorded(item.id)),
         onSuccess: async () => {
             notify(item.isProtected ? '保護を解除しました。' : '録画を保護しました。', 'success');
-            onChanged();
+            onChanged?.();
             await queryClient.invalidateQueries({ queryKey: ['recorded'] });
         },
         onError: error => notify(`保護状態を変更できません: ${error.message}`, 'error'),
@@ -124,8 +126,8 @@ export function RecordedItemActions({
         onSuccess: async () => {
             setUserOpen(false);
             notify('ユーザーを変更しました。', 'success');
-            onChanged();
-            await Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
+            onChanged?.();
+            await refreshListAndFilters();
         },
         onError: error => notify(`ユーザーを変更できません: ${error.message}`, 'error'),
     });
@@ -141,14 +143,14 @@ export function RecordedItemActions({
         onSuccess: async allDeleted => {
             setDeleteOpen(false);
             notify(`${item.name} を削除しました。`, 'success');
-            if (allDeleted) onDeleted();
-            else onChanged();
-            await Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
+            if (allDeleted) onDeleted?.();
+            else onChanged?.();
+            await refreshListAndFilters();
         },
         onError: async error => {
             notify(error.message === 'RecordedFilesChanged' ? '録画ファイルの構成が変わりました。削除対象を確認してください。' : `削除に失敗しました: ${error.message}`, 'error');
-            onChanged();
-            await Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
+            onChanged?.();
+            await refreshListAndFilters();
         },
     });
     const closeThen = (action: () => void): void => {
