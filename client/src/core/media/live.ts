@@ -1,6 +1,7 @@
 import type { Config } from '../../../../api';
 import { withBasePath } from '../path';
 import type { AppSettings } from '../storage/settings';
+import { buildURLScheme, getPlatformURLScheme } from './urlScheme';
 
 export type LiveStreamType = 'M2TS' | 'M2TS-LL';
 
@@ -82,29 +83,8 @@ export function getLiveStreamURL(channelId: number, type: LiveStreamType, mode: 
     return `${withBasePath(`/api/streams/live/${channelId}/${endpoint}`)}?${streamParams(mode, quality, settings).toString()}`;
 }
 
-function isIPadOS(): boolean {
-    return /iPad|Macintosh/i.test(navigator.userAgent) && 'ontouchend' in document;
-}
-
-function platformM2TSScheme(config: Config): string | undefined {
-    const schemes = config.urlscheme.m2ts;
-    if (/iPad|iPhone|iPod/i.test(navigator.userAgent) || isIPadOS()) return schemes.ios;
-    if (/Android/i.test(navigator.userAgent)) return schemes.android;
-    if (/Macintosh/i.test(navigator.userAgent)) return schemes.mac;
-    if (/Windows/i.test(navigator.userAgent)) return schemes.win;
-    return undefined;
-}
-
 export function getLiveSchemeURL(channelId: number, mode: number, quality: string, config: Config, settings: AppSettings): string | null {
-    const scheme = settings.onAirM2TSViewURLScheme || platformM2TSScheme(config);
+    const scheme = settings.onAirM2TSViewURLScheme || getPlatformURLScheme(config.urlscheme.m2ts);
     if (scheme === undefined || scheme.length === 0) return null;
-    const protocol = window.location.protocol.replace(':', '');
-    const raw = `${window.location.host}${withBasePath(`/api/streams/live/${channelId}/m2ts`)}?${streamParams(mode, quality, settings).toString()}`;
-    const address = /vlc-x-callback/.test(scheme) ? encodeURIComponent(raw) : raw;
-    let result = scheme;
-    if (/Windows/i.test(navigator.userAgent)) result = result.replace(/PROTOCOL:\/\/ADDRESS/g, `${protocol}%3A//${address}`);
-    return result
-        .replace(/PROTOCOL/g, protocol)
-        .replace(/ADDRESS/g, address)
-        .replace(/FILENAME/g, '');
+    return buildURLScheme(scheme, getLiveStreamURL(channelId, 'M2TS', mode, quality, settings), '');
 }
