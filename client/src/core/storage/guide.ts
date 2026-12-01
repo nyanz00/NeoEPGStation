@@ -1,3 +1,5 @@
+import { genreNames } from '../program';
+
 export interface GuideSizeValue {
     channelHeight: number;
     channelWidth: number;
@@ -26,25 +28,7 @@ export interface GuideColorSettings {
     dark: string[];
 }
 
-export const guideColorLabels = [
-    'ニュース・報道',
-    'スポーツ',
-    '情報・ワイドショー',
-    'ドラマ',
-    '音楽',
-    'バラエティ',
-    '映画',
-    'アニメ・特撮',
-    'ドキュメンタリー・教養',
-    '劇場・公演',
-    '趣味・教育',
-    '福祉',
-    '予備1',
-    '予備2',
-    '拡張',
-    'その他',
-    'ジャンル情報なし',
-] as const;
+export const guideColorLabels = [...genreNames.map((name, genre) => (genre === 12 || genre === 13 ? `${name}${genre - 11}` : name)), 'ジャンル情報なし'] as const;
 
 export const defaultGuideColorSettings: GuideColorSettings = {
     light: [
