@@ -35,6 +35,7 @@ import { api } from '../core/api/queries';
 import { recordedDetailQueryOptions } from '../core/api/recordedDetail';
 import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
+import { formatBytes } from '../core/formatBytes';
 import { formatProgramDate } from '../core/program';
 import { useSettings } from '../core/storage/settings';
 
@@ -57,12 +58,6 @@ interface PendingTransfer {
 
 function isMatroska(video: VideoFile): boolean {
     return video.filename.toLowerCase().endsWith('.mkv');
-}
-
-function formatBytes(size: number): string {
-    if (size >= 1024 ** 3) return `${(size / 1024 ** 3).toFixed(2)} GB`;
-    if (size >= 1024 ** 2) return `${(size / 1024 ** 2).toFixed(1)} MB`;
-    return `${Math.max(0, Math.round(size / 1024))} KB`;
 }
 
 function taskErrorMessage(error: string): string {

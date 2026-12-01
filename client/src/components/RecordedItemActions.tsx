@@ -21,17 +21,12 @@ import { markRecordedAnnictEpisodeWatchedKeepalive } from '../core/api/annictEpi
 import { useNotifications } from '../core/notifications/Notifications';
 import { withBasePath } from '../core/path';
 import { getRecordedVideoDownloadRawURL, getRecordedVideoSchemeURL } from '../core/media/recorded';
+import { formatBytes } from '../core/formatBytes';
 import type { ActiveUserId } from '../core/storage/activeUser';
 import { useSettings } from '../core/storage/settings';
 import { useViewerProfile } from '../core/storage/viewerProfile';
 import { UserSelector } from './UserSelector';
 import { dialogSurfacePaper, programDialogClose, programDialogPaper } from './programDialogStyles';
-
-function formatBytes(size: number): string {
-    if (size >= 1024 ** 3) return `${(size / 1024 ** 3).toFixed(2)} GB`;
-    if (size >= 1024 ** 2) return `${(size / 1024 ** 2).toFixed(1)} MB`;
-    return `${Math.max(0, Math.round(size / 1024))} KB`;
-}
 
 export function RecordedItemActions({
     item,

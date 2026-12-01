@@ -46,6 +46,7 @@ import { markRecordedAnnictEpisodeWatchedKeepalive } from '../core/api/annictEpi
 import { recordedDetailQueryOptions } from '../core/api/recordedDetail';
 import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
+import { formatBytes } from '../core/formatBytes';
 import { withBasePath } from '../core/path';
 import { createRecordedRelatedSearchOption, getRecordedVideoPlaylistURL, getRecordedVideoSchemeURL, loadKodiHost, saveKodiHost } from '../core/media/recorded';
 import { formatProgramDate, formatProgramTime, programDuration, programGenrePathLabels } from '../core/program';
@@ -100,12 +101,6 @@ function VideoActionButton({
             </Popover>
         </>
     );
-}
-
-function formatBytes(size: number): string {
-    if (size >= 1024 ** 3) return `${(size / 1024 ** 3).toFixed(2)} GB`;
-    if (size >= 1024 ** 2) return `${(size / 1024 ** 2).toFixed(1)} MB`;
-    return `${Math.max(0, Math.round(size / 1024))} KB`;
 }
 
 function annictPendingMessage(reason: string | undefined): string {
