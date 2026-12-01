@@ -22,6 +22,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { StartSystemUpdateOption, SystemUpdateInfo, SystemUpdatePackageManager, SystemUpdateTarget } from '../../../api';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api } from '../core/api/queries';
+import { systemUpdateQueryOptions } from '../core/api/systemUpdate';
 import { useActiveAdminAccess } from '../core/adminAccess';
 import { useNotifications } from '../core/notifications/Notifications';
 import { programDialogPaper } from './programDialogStyles';
@@ -59,8 +60,7 @@ export function VersionManagementDialog({ open, onClose }: Props): ReactNode {
     const logRef = useRef<HTMLPreElement>(null);
     const followLogsRef = useRef(true);
     const info = useQuery({
-        queryKey: ['system-update'],
-        queryFn: () => api.getSystemUpdateInfo(false),
+        ...systemUpdateQueryOptions,
         enabled: open,
         refetchOnMount: 'always',
         refetchInterval: query => (query.state.data?.job?.status === 'running' ? 2_000 : 60_000),
@@ -89,9 +89,9 @@ export function VersionManagementDialog({ open, onClose }: Props): ReactNode {
         let timer: number | undefined;
         const pollRestart = async (): Promise<void> => {
             try {
-                const data = await api.getSystemUpdateInfo(false);
+                const data = await systemUpdateQueryOptions.queryFn();
                 if (cancelled) return;
-                queryClient.setQueryData<SystemUpdateInfo>(['system-update'], data);
+                queryClient.setQueryData<SystemUpdateInfo>(systemUpdateQueryOptions.queryKey, data);
                 if (data.job?.restartRequired !== true) {
                     setRestartRequested(false);
                     return;
@@ -115,7 +115,7 @@ export function VersionManagementDialog({ open, onClose }: Props): ReactNode {
         },
         onSuccess: job => {
             notify('更新処理を開始しました', 'info');
-            queryClient.setQueryData<SystemUpdateInfo>(['system-update'], current => (current === undefined ? current : { ...current, job }));
+            queryClient.setQueryData<SystemUpdateInfo>(systemUpdateQueryOptions.queryKey, current => (current === undefined ? current : { ...current, job }));
         },
         onError: error => notify(`更新を開始できませんでした: ${error.message}`, 'error'),
     });
@@ -132,7 +132,7 @@ export function VersionManagementDialog({ open, onClose }: Props): ReactNode {
     });
     const refresh = useMutation({
         mutationFn: () => api.getSystemUpdateInfo(true),
-        onSuccess: data => queryClient.setQueryData(['system-update'], data),
+        onSuccess: data => queryClient.setQueryData(systemUpdateQueryOptions.queryKey, data),
         onError: error => notify(`更新情報を再取得できませんでした: ${error.message}`, 'error'),
     });
     const canStartUpdate = (target: SystemUpdateTarget, preserveChanges: boolean): boolean =>

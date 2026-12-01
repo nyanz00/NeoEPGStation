@@ -42,6 +42,7 @@ import { ReserveProgramDialog } from '../components/ReserveProgramDialog';
 import { programDialogClose, programDialogFields, programDialogPaper } from '../components/programDialogStyles';
 import { recordingListQueryOptions, reserveCountQueryOptions, reserveListQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
+import { systemUpdateQueryOptions } from '../core/api/systemUpdate';
 import { appIconAssetUrl, getAppIconSet } from '../core/icons/appIcons';
 import { createRecordedRelatedSearchOption } from '../core/media/recorded';
 import { useNotifications } from '../core/notifications/Notifications';
@@ -443,8 +444,7 @@ export function DashboardPage(): ReactNode {
     const restoredScrollKey = useRef<string | null>(null);
     const version = useQuery({ queryKey: ['version'], queryFn: api.getVersion, staleTime: 60_000 });
     const updateInfo = useQuery({
-        queryKey: ['system-update'],
-        queryFn: () => api.getSystemUpdateInfo(false),
+        ...systemUpdateQueryOptions,
         staleTime: 10 * 60_000,
         enabled: settings.isShowVersionUpdateNotification,
     });

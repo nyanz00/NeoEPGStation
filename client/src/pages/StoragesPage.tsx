@@ -15,6 +15,7 @@ import { VersionManagementDialog } from '../components/VersionManagementDialog';
 import { SystemLogsPanel } from '../components/SystemLogsPanel';
 import { SystemMirakurunPanel } from '../components/SystemMirakurunPanel';
 import { api } from '../core/api/queries';
+import { systemUpdateQueryOptions } from '../core/api/systemUpdate';
 import { useActiveAdminAccess } from '../core/adminAccess';
 
 function fileSize(value: number): string {
@@ -47,7 +48,7 @@ function VersionSection(): ReactNode {
     const [dialogOpen, setDialogOpen] = useState(false);
     const adminAccess = useActiveAdminAccess();
     const version = useQuery({ queryKey: ['version'], queryFn: api.getVersion, staleTime: 60_000 });
-    const updateInfo = useQuery({ queryKey: ['system-update'], queryFn: () => api.getSystemUpdateInfo(false), staleTime: 60_000 });
+    const updateInfo = useQuery({ ...systemUpdateQueryOptions, staleTime: 60_000 });
     const versionLabel = version.data?.version ?? updateInfo.data?.version;
     return (
         <>
@@ -463,7 +464,7 @@ export function StoragesPage(): ReactNode {
             queryClient.invalidateQueries({ queryKey: ['system-gpus'] }),
             queryClient.invalidateQueries({ queryKey: ['system-volumes'] }),
             queryClient.invalidateQueries({ queryKey: ['version'] }),
-            queryClient.invalidateQueries({ queryKey: ['system-update'] }),
+            queryClient.invalidateQueries({ queryKey: systemUpdateQueryOptions.queryKey }),
         ]);
     };
 
