@@ -1,5 +1,6 @@
 import type { JikkyoComment } from './jikkyoComment';
 import { parseAssComments as parseNormalizedAssComments } from '../../../../src/util/AssCommentParser';
+import { findFirstCommentIndexAtOrAfterTime } from './commentTimeline';
 
 interface TimelineComment {
     time: number;
@@ -98,14 +99,7 @@ export class AssCommentCore {
     }
 
     private resetPosition(time: number, reset: boolean): void {
-        let low = 0;
-        let high = this.comments.length;
-        while (low < high) {
-            const middle = Math.floor((low + high) / 2);
-            if (this.comments[middle].displayTime < time) low = middle + 1;
-            else high = middle;
-        }
-        this.nextCommentIndex = low;
+        this.nextCommentIndex = findFirstCommentIndexAtOrAfterTime(this.comments, time);
         this.lastCurrentTime = time;
         this.option.onPositionChange?.(this.nextCommentIndex);
         if (reset) this.option.onReset?.();

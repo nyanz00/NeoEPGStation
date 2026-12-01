@@ -1,5 +1,6 @@
 import type { RecordedJikkyoComment, RecordedJikkyoComments } from '../../../../api';
 import type { JikkyoComment } from './jikkyoComment';
+import { findFirstCommentIndexAtOrAfterTime } from './commentTimeline';
 
 export interface RecordedJikkyoCommentCoreOption {
     commentsUrl: string;
@@ -110,14 +111,7 @@ export class RecordedJikkyoCommentCore {
     };
 
     private resetPosition(time: number, reset: boolean): void {
-        let low = 0;
-        let high = this.comments.length;
-        while (low < high) {
-            const middle = Math.floor((low + high) / 2);
-            if (this.comments[middle].displayTime < time) low = middle + 1;
-            else high = middle;
-        }
-        this.nextCommentIndex = low;
+        this.nextCommentIndex = findFirstCommentIndexAtOrAfterTime(this.comments, time);
         this.lastCurrentTime = time;
         this.option.onPositionChange?.(this.nextCommentIndex);
         if (reset) this.option.onReset?.();
