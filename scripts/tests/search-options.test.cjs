@@ -39,7 +39,10 @@ global.sessionStorage = {
     setItem: (key, value) => sessionValues.set(key, String(value)),
     removeItem: key => sessionValues.delete(key),
 };
-const searchStorage = loadTypeScriptModule('client/src/core/storage/search.ts');
+const sessionHistory = loadTypeScriptModule('client/src/core/storage/sessionHistory.ts');
+const searchStorage = loadTypeScriptModule('client/src/core/storage/search.ts', id =>
+    id === './sessionHistory' ? sessionHistory : require(id),
+);
 
 test('program search links round trip guide filters and anime return information', () => {
     const parseLink = input =>
@@ -198,11 +201,26 @@ test('minute-based time rule inputs preserve unchanged second-precision endpoint
 test('search history is restored only for the URL that created it', () => {
     const form = options.createDefaultSearchForm();
     form.keyword = 'first search';
-    searchStorage.saveSearchHistory('history-key', {
+    const snapshot = {
         routeSearch: '?keyword=first',
         form,
         submittedOption: options.toSearchOption(form),
-    });
+    };
+    sessionValues.set('searchHistory:history-key', JSON.stringify(snapshot));
     assert.equal(searchStorage.loadSearchHistory('history-key', '?keyword=other'), null);
     assert.equal(searchStorage.loadSearchHistory('history-key', '?keyword=first').form.keyword, 'first search');
+});
+
+test('saving a draft again keeps it among the latest 30 history entries', () => {
+    sessionValues.clear();
+    const snapshot = { routeSearch: '', form: options.createDefaultSearchForm(), submittedOption: null };
+    for (let index = 0; index < 30; index++) searchStorage.saveSearchHistory(String(index), snapshot);
+    searchStorage.saveSearchHistory('0', snapshot);
+    searchStorage.saveSearchHistory('30', snapshot);
+    assert.deepEqual(searchStorage.loadSearchHistory('0', ''), snapshot);
+    assert.equal(searchStorage.loadSearchHistory('1', ''), null);
+    assert.equal(JSON.parse(sessionValues.get('searchHistoryKeys')).length, 30);
+    searchStorage.clearSearchHistory('0');
+    assert.equal(searchStorage.loadSearchHistory('0', ''), null);
+    assert.ok(!JSON.parse(sessionValues.get('searchHistoryKeys')).includes('0'));
 });

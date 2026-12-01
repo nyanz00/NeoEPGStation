@@ -5,7 +5,7 @@ const test = require('node:test');
 require('./ts-cjs-compat.cjs');
 const ts = require('typescript');
 
-function loadTypeScriptModule(relativePath) {
+function loadTypeScriptModule(relativePath, relativeModules = {}) {
     const filename = path.join(__dirname, '..', '..', relativePath);
     const source = fs.readFileSync(filename, 'utf8');
     const output = ts.transpileModule(source, {
@@ -24,7 +24,13 @@ function loadTypeScriptModule(relativePath) {
         '__filename',
         '__dirname',
         output,
-    )(loaded.exports, loaded, require, filename, path.dirname(filename));
+    )(
+        loaded.exports,
+        loaded,
+        request => relativeModules[request] ?? require(request),
+        filename,
+        path.dirname(filename),
+    );
     return loaded.exports;
 }
 
@@ -37,7 +43,10 @@ global.sessionStorage = {
     setItem: (key, value) => sessionValues.set(key, String(value)),
     removeItem: key => sessionValues.delete(key),
 };
-const manualReserve = loadTypeScriptModule('client/src/core/storage/manualReserve.ts');
+const sessionHistory = loadTypeScriptModule('client/src/core/storage/sessionHistory.ts');
+const manualReserve = loadTypeScriptModule('client/src/core/storage/manualReserve.ts', {
+    './sessionHistory': sessionHistory,
+});
 
 test('reservation user follows URL history and repairs deleted users', () => {
     assert.deepEqual(reserves.resolveReserveUserFilter(null, 1, [1, 2]), { userId: 1, replaceRoute: false });
@@ -133,7 +142,8 @@ test('manual reservation history restores only its original route', () => {
             endAt: '2026-09-22T20:30',
         },
     };
-    manualReserve.saveManualReserveHistory('entry-key', snapshot);
+    sessionValues.set('manualReserveHistory:entry-key', JSON.stringify(snapshot));
+    sessionValues.set('manualReserveHistoryKeys', JSON.stringify(['entry-key']));
     assert.deepEqual(manualReserve.loadManualReserveHistory('entry-key', '?programId=100', 100), snapshot);
     assert.equal(manualReserve.loadManualReserveHistory('entry-key', '?programId=101', 100), null);
     assert.equal(manualReserve.loadManualReserveHistory('entry-key', '?programId=100', 101), null);
