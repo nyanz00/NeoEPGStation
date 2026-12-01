@@ -29,6 +29,7 @@ function loadTypeScript(relativePath, dependencies = {}) {
 }
 
 const subtitles = loadTypeScript('../../client/src/core/media/subtitles.ts');
+const defaultQuality = loadTypeScript('../../client/src/core/media/defaultQuality.ts');
 const urlScheme = loadTypeScript('../../client/src/core/media/urlScheme.ts');
 const recorded = loadTypeScript('../../client/src/core/media/recorded.ts', {
     '../path': { withBasePath: value => `/base${value}` },
@@ -38,6 +39,16 @@ const recorded = loadTypeScript('../../client/src/core/media/recorded.ts', {
 
 const normalTrack = { subtitleIndex: 2, displayName: '日本語字幕', codecName: 'ass' };
 const commentTrack = { subtitleIndex: 5, displayName: 'NicoJK-1080T', codecName: 'ass' };
+
+test('default stream quality prefers a matching configured quality and clamps the saved index otherwise', () => {
+    const qualities = ['720p', '1080p'];
+
+    assert.equal(defaultQuality.getDefaultQualityIndex(qualities, '1080p', 0), 1);
+    assert.equal(defaultQuality.getDefaultQualityIndex(qualities, null, 1), 1);
+    assert.equal(defaultQuality.getDefaultQualityIndex(qualities, '2160p', 8), 1);
+    assert.equal(defaultQuality.getDefaultQualityIndex(qualities, null, -2), 0);
+    assert.equal(defaultQuality.getDefaultQualityIndex([], null, 5), 0);
+});
 
 function createHookHarness() {
     let states = [];
@@ -139,6 +150,7 @@ function loadDialogComponent(queryData) {
         '../core/notifications/Notifications': { useNotifications: () => ({ notify: () => {} }) },
         './programDialogStyles': { programDialogPaper: () => ({}) },
         '../core/media/recorded': recorded,
+        '../core/media/defaultQuality': defaultQuality,
         '../core/media/subtitles': subtitles,
     });
     return { component: componentModule.RecordedSelectStreamDialog, harness, prepared };
