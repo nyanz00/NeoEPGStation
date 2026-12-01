@@ -11,6 +11,15 @@ type PaginatedQueryInput = UserScopedQueryInput & {
     pageSize: number;
 };
 
+export const onAirReserveListQueryOptions = {
+    queryKey: ['reserve-lists', 'onair'] as const,
+    queryFn: () => {
+        const now = Date.now();
+        return api.getReserveLists({ startAt: now - 6 * 3_600_000, endAt: now + 12 * 3_600_000 });
+    },
+    staleTime: 30_000,
+};
+
 export function recordingListQueryOptions({ page, userId, isHalfWidth, pageSize }: PaginatedQueryInput) {
     const offset = (page - 1) * pageSize;
     return {

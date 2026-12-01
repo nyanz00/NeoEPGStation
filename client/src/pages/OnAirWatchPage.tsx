@@ -36,38 +36,30 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { useAppLayout } from '../components/AppLayout';
 import { TwitterPanel } from '../components/TwitterPanel';
+import { onAirReserveListQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
-import { isDefaultVisibleChannel } from '../core/channels';
+import { onAirWaves, visibleOnAirSchedules } from '../core/channels';
 import { getLiveStreamURL, type LiveStreamType } from '../core/media/live';
 import { useAppBack } from '../core/navigation';
 import { withBasePath } from '../core/path';
 import { LiveMpegTsPlayerCore, type LiveMpegTsPlayerState } from '../core/player/LiveMpegTsPlayerCore';
 import { useTouchPlayerControls } from '../core/player/useTouchPlayerControls';
 import type { JikkyoComment } from '../core/player/jikkyoComment';
-import { channelTypeLabel, formatProgramDate, formatProgramTime, isLikelyBroadcastPauseTime, programDuration, programGenrePathLabels } from '../core/program';
+import {
+    channelTypeLabel,
+    formatProgramDate,
+    formatProgramTime,
+    isLikelyBroadcastPauseTime,
+    programDuration,
+    programGenrePathLabels,
+    programProgressPercent,
+} from '../core/program';
 import { useActiveUser } from '../core/storage/activeUser';
 import { useSettings, type WatchDanmakuFrameRateLimit, type WebKitPlaybackMode } from '../core/storage/settings';
 import { useViewerProfile } from '../core/storage/viewerProfile';
 import { GuideProgramDialog, reserveIndex } from './GuidePage';
 
 type PanelTab = 'program' | 'channels' | 'comments' | 'twitter';
-
-const waveOrder: ChannelType[] = ['GR', 'GR-ALT1', 'GR-ALT2', 'GR-ALT3', 'BS', 'CS', 'SKY', 'BS4K'];
-
-function waveSort(left: string, right: string): number {
-    const leftIndex = waveOrder.indexOf(left as ChannelType);
-    const rightIndex = waveOrder.indexOf(right as ChannelType);
-    if (leftIndex === -1 && rightIndex === -1) return left.localeCompare(right, 'ja');
-    if (leftIndex === -1) return 1;
-    if (rightIndex === -1) return -1;
-    return leftIndex - rightIndex;
-}
-
-function progress(startAt: number, endAt: number): number {
-    const duration = endAt - startAt;
-    if (duration <= 0) return 0;
-    return Math.min(100, Math.max(0, ((Date.now() - startAt) / duration) * 100));
-}
 
 function LivePlayer({
     channelId,
@@ -474,7 +466,7 @@ function ProgramPanel({
                     {formatProgramDate(program.startAt)} - {formatProgramTime(program.endAt)}（{programDuration(program)}分）
                 </Typography>
             </Box>
-            <LinearProgress variant="determinate" value={progress(program.startAt, program.endAt)} sx={{ height: 4, borderRadius: 2 }} />
+            <LinearProgress variant="determinate" value={programProgressPercent(program)} sx={{ height: 4, borderRadius: 2 }} />
             {program.description !== undefined && (
                 <Typography variant="body2" sx={{ lineHeight: 1.75, whiteSpace: 'pre-wrap' }}>
                     {program.description}
@@ -530,11 +522,12 @@ function ChannelPanel({
     showInformationalChannels: boolean;
     onSelect: (channel: ScheduleChannleItem) => void;
 }): ReactNode {
+    const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
     const visibleSchedules = useMemo(
-        () => schedules.filter(schedule => showInformationalChannels || isDefaultVisibleChannel(schedule.channel)),
-        [schedules, showInformationalChannels],
+        () => visibleOnAirSchedules(schedules, config.data?.broadcast, showInformationalChannels),
+        [schedules, config.data?.broadcast, showInformationalChannels],
     );
-    const waves = useMemo(() => Array.from(new Set(visibleSchedules.map(schedule => schedule.channel.channelType))).sort(waveSort), [visibleSchedules]);
+    const waves = useMemo(() => onAirWaves(visibleSchedules), [visibleSchedules]);
     const [selectedWave, setSelectedWave] = useState(currentWave);
 
     useEffect(() => setSelectedWave(currentWave), [currentWave]);
@@ -826,12 +819,7 @@ export function OnAirWatchPage(): ReactNode {
         refetchInterval: 60_000,
         enabled: valid,
     });
-    const reserveLists = useQuery({
-        queryKey: ['reserve-lists', 'onair-watch'],
-        queryFn: () => api.getReserveLists({ startAt: Date.now() - 6 * 3_600_000, endAt: Date.now() + 12 * 3_600_000 }),
-        staleTime: 30_000,
-        enabled: valid,
-    });
+    const reserveLists = useQuery({ ...onAirReserveListQueryOptions, enabled: valid });
     const recording = useQuery({
         queryKey: ['recording', 'onair-watch', channelId, settings.isHalfWidthDisplayed],
         queryFn: () => api.getRecording({ isHalfWidth: settings.isHalfWidthDisplayed, channelId, offset: 0, limit: 100 }),

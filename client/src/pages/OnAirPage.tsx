@@ -3,37 +3,22 @@ import PushPin from '@mui/icons-material/PushPin';
 import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
 import { Alert, Box, Card, CircularProgress, IconButton, LinearProgress, Stack, Tab, Tabs, Tooltip, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import type { ChannelJikkyoStatus, ChannelType, Schedule, ScheduleChannleItem, ScheduleProgramItem } from '../../../api';
+import type { ChannelJikkyoStatus, ChannelType, Schedule, ScheduleChannleItem } from '../../../api';
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { OnAirSelectStreamDialog } from '../components/OnAirSelectStreamDialog';
 import { PageHeader } from '../components/PageHeader';
 import { PageSubHeader } from '../components/PageSubHeader';
+import { onAirReserveListQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
-import { isDefaultVisibleChannel } from '../core/channels';
+import { onAirWaves, visibleOnAirSchedules } from '../core/channels';
 import { withBasePath } from '../core/path';
-import { channelTypeLabel, formatProgramTime, isLikelyBroadcastPauseTime, programDuration } from '../core/program';
+import { channelTypeLabel, formatProgramTime, isLikelyBroadcastPauseTime, programDuration, programProgressPercent } from '../core/program';
 import { useSettings } from '../core/storage/settings';
 import { loadOnAirPinnedChannelIds, saveOnAirPinnedChannelIds } from '../core/storage/onAirPins';
 import { GuideProgramDialog, reserveIndex } from './GuidePage';
 
-const waveOrder: ChannelType[] = ['GR', 'GR-ALT1', 'GR-ALT2', 'GR-ALT3', 'BS', 'CS', 'SKY', 'BS4K'];
 const pinnedWave = 'PINNED';
-
-function waveSort(left: string, right: string): number {
-    const leftIndex = waveOrder.indexOf(left as ChannelType);
-    const rightIndex = waveOrder.indexOf(right as ChannelType);
-    if (leftIndex === -1 && rightIndex === -1) return left.localeCompare(right, 'ja');
-    if (leftIndex === -1) return 1;
-    if (rightIndex === -1) return -1;
-    return leftIndex - rightIndex;
-}
-
-function clampProgress(program: ScheduleProgramItem, now: number): number {
-    const duration = program.endAt - program.startAt;
-    if (duration <= 0) return 0;
-    return Math.min(100, Math.max(0, ((now - program.startAt) / duration) * 100));
-}
 
 function forceColor(force: number | null): 'text.secondary' | 'primary.main' | 'warning.main' | 'error.main' {
     if (force === null || force < 100) return 'text.secondary';
@@ -221,7 +206,7 @@ function OnAirCard({
             {program === undefined ? (
                 <Box sx={{ height: 4, bgcolor: 'divider' }} />
             ) : (
-                <LinearProgress variant="determinate" value={clampProgress(program, now)} sx={{ height: 4 }} />
+                <LinearProgress variant="determinate" value={programProgressPercent(program, now)} sx={{ height: 4 }} />
             )}
         </Card>
     );
@@ -243,11 +228,7 @@ export function OnAirPage(): ReactNode {
         refetchInterval: 30_000,
         staleTime: 25_000,
     });
-    const reserveLists = useQuery({
-        queryKey: ['reserve-lists', 'onair'],
-        queryFn: () => api.getReserveLists({ startAt: Date.now() - 6 * 3_600_000, endAt: Date.now() + 12 * 3_600_000 }),
-        staleTime: 30_000,
-    });
+    const reserveLists = useQuery(onAirReserveListQueryOptions);
     const [now, setNow] = useState(Date.now());
     const [selectedSchedule, setSelectedSchedule] = useState<Schedule | null>(null);
     const [watchChannel, setWatchChannel] = useState<ScheduleChannleItem | null>(null);
@@ -259,18 +240,11 @@ export function OnAirPage(): ReactNode {
     }, []);
 
     const visibleSchedules = useMemo(
-        () =>
-            (schedules.data ?? []).filter(schedule => {
-                if (config.data?.broadcast[schedule.channel.channelType] === false) return false;
-                return settings.isShowInformationalChannels || isDefaultVisibleChannel(schedule.channel);
-            }),
-        [config.data, schedules.data, settings.isShowInformationalChannels],
+        () => visibleOnAirSchedules(schedules.data ?? [], config.data?.broadcast, settings.isShowInformationalChannels),
+        [config.data?.broadcast, schedules.data, settings.isShowInformationalChannels],
     );
     const pinnedSchedules = useMemo(() => visibleSchedules.filter(schedule => pinnedChannelIds.has(schedule.channel.id)), [pinnedChannelIds, visibleSchedules]);
-    const waves = useMemo(
-        () => [...(pinnedSchedules.length > 0 ? [pinnedWave] : []), ...Array.from(new Set(visibleSchedules.map(schedule => schedule.channel.channelType))).sort(waveSort)],
-        [pinnedSchedules.length, visibleSchedules],
-    );
+    const waves = useMemo(() => [...(pinnedSchedules.length > 0 ? [pinnedWave] : []), ...onAirWaves(visibleSchedules)], [pinnedSchedules.length, visibleSchedules]);
     const requestedWave = searchParams.get('wave') ?? '';
     const activeWave = requestedWave.length > 0 && waves.some(wave => wave === requestedWave) ? requestedWave : (waves[0] ?? '');
     const displayedSchedules = settings.isOnAirTabListView
