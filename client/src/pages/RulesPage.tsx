@@ -41,6 +41,7 @@ import { PageSubHeader } from '../components/PageSubHeader';
 import { UserSelector } from '../components/UserSelector';
 import { VueCompatiblePagination } from '../components/VueCompatiblePagination';
 import { api } from '../core/api/queries';
+import { reconcileSelection } from '../core/selection';
 import { useNotifications } from '../core/notifications/Notifications';
 import { channelName, channelTypeLabel, genrePathLabel } from '../core/program';
 import { useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
@@ -245,10 +246,7 @@ export function RulesPage(): ReactNode {
 
     useEffect(() => {
         const visibleIds = new Set(rules.data?.rules.map(rule => rule.id) ?? []);
-        setSelected(current => {
-            const next = new Set([...current].filter(id => visibleIds.has(id)));
-            return next.size === current.size ? current : next;
-        });
+        setSelected(current => reconcileSelection(current, visibleIds));
     }, [rules.data]);
 
     const refresh = async (): Promise<void> => {

@@ -83,13 +83,6 @@ export function resolveReserveUserFilter(routeValue: string | null, activeUser: 
     };
 }
 
-export function reconcileReserveSelection(selected: ReadonlySet<ReserveId>, visibleIds: readonly ReserveId[]): Set<ReserveId> {
-    const visible = new Set(visibleIds);
-    const next = new Set([...selected].filter(id => visible.has(id)));
-    if (next.size === selected.size && [...next].every(id => selected.has(id))) return selected as Set<ReserveId>;
-    return next;
-}
-
 export function reserveChangeKind(item: ReserveItem): 'restoreSkip' | 'restoreOverlap' | 'exclude' | 'delete' {
     if (item.isSkip) return 'restoreSkip';
     if (item.isOverlap) return 'restoreOverlap';

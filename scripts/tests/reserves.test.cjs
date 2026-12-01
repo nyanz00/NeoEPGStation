@@ -29,6 +29,7 @@ function loadTypeScriptModule(relativePath) {
 }
 
 const reserves = loadTypeScriptModule('client/src/core/reserves.ts');
+const selection = loadTypeScriptModule('client/src/core/selection.ts');
 const reserveOptions = loadTypeScriptModule('client/src/core/reserveOptions.ts');
 const sessionValues = new Map();
 global.sessionStorage = {
@@ -47,10 +48,13 @@ test('reservation user follows URL history and repairs deleted users', () => {
     assert.deepEqual(reserves.resolveReserveUserFilter('9', 9, [2]), { userId: 2, replaceRoute: true });
 });
 
-test('reservation selections retain only items still visible', () => {
+test('list selections retain only items still visible and preserve unchanged state', () => {
     const selected = new Set([10, 20, 30]);
-    assert.deepEqual([...reserves.reconcileReserveSelection(selected, [20, 30, 40])], [20, 30]);
-    assert.equal(reserves.reconcileReserveSelection(selected, [10, 20, 30]), selected);
+    assert.deepEqual([...selection.reconcileSelection(selected, new Set([20, 30, 40]))], [20, 30]);
+    assert.equal(selection.reconcileSelection(selected, new Set([10, 20, 30])), selected);
+
+    const selectedRules = new Set(['rule-1', 'rule-2']);
+    assert.deepEqual([...selection.reconcileSelection(selectedRules, new Set(['rule-2', 'rule-3']))], ['rule-2']);
 });
 
 test('reservation removal dispatches each reserve state to its API', async () => {

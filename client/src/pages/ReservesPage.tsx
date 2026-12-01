@@ -45,7 +45,8 @@ import { reserveCountQueryOptions, reserveListQueryOptions } from '../core/api/l
 import { api } from '../core/api/queries';
 import { useNotifications } from '../core/notifications/Notifications';
 import { channelName, formatProgramDate, formatProgramTime, programDuration } from '../core/program';
-import { invalidateReserveQueries, reconcileReserveSelection, removeReserveByItem, reserveChangeCopy, reserveChangeKind, resolveReserveUserFilter } from '../core/reserves';
+import { invalidateReserveQueries, removeReserveByItem, reserveChangeCopy, reserveChangeKind, resolveReserveUserFilter } from '../core/reserves';
+import { reconcileSelection } from '../core/selection';
 import { useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
 import { useSettings } from '../core/storage/settings';
 
@@ -223,12 +224,8 @@ export function ReservesPage(): ReactNode {
 
     useEffect(() => {
         if (reserves.data === undefined) return;
-        setSelected(current =>
-            reconcileReserveSelection(
-                current,
-                reserves.data.reserves.map(item => item.id),
-            ),
-        );
+        const visibleIds = new Set(reserves.data.reserves.map(item => item.id));
+        setSelected(current => reconcileSelection(current, visibleIds));
     }, [reserves.data]);
 
     useEffect(() => {

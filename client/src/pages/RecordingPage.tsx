@@ -35,6 +35,7 @@ import { VueCompatiblePagination } from '../components/VueCompatiblePagination';
 import { recordingListQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
 import { createRecordedRelatedSearchOption } from '../core/media/recorded';
+import { reconcileSelection } from '../core/selection';
 import { useNotifications } from '../core/notifications/Notifications';
 import { formatProgramDate, formatProgramTime, programDuration } from '../core/program';
 import { useSettings } from '../core/storage/settings';
@@ -214,10 +215,7 @@ export function RecordingPage(): ReactNode {
     useEffect(() => {
         if (recording.data === undefined) return;
         const visibleIds = new Set(recording.data.records.map(item => item.id));
-        setSelected(current => {
-            const next = new Set([...current].filter(id => visibleIds.has(id)));
-            return next.size === current.size ? current : next;
-        });
+        setSelected(current => reconcileSelection(current, visibleIds));
         setStopTargets(current => {
             const next = current.filter(item => visibleIds.has(item.id));
             return next.length === current.length ? current : next;
