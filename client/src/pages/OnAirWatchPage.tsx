@@ -31,7 +31,7 @@ import {
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import type { ChannelJikkyoStatus, ChannelType, Schedule, ScheduleChannleItem, ScheduleProgramItem } from '../../../api';
-import { type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { useAppLayout } from '../components/AppLayout';
@@ -43,6 +43,7 @@ import { getLiveStreamURL, type LiveStreamType } from '../core/media/live';
 import { useAppBack } from '../core/navigation';
 import { withBasePath } from '../core/path';
 import { LiveMpegTsPlayerCore, type LiveMpegTsPlayerState } from '../core/player/LiveMpegTsPlayerCore';
+import { usePlayerPointerControls } from '../core/player/usePlayerPointerControls';
 import { useTouchPlayerControls } from '../core/player/useTouchPlayerControls';
 import type { JikkyoComment } from '../core/player/jikkyoComment';
 import {
@@ -108,7 +109,6 @@ function LivePlayer({
     const [controlsPortal, setControlsPortal] = useState<HTMLElement | null>(null);
     const [paused, setPaused] = useState(true);
     const [state, setState] = useState<LiveMpegTsPlayerState>({ isLoading: true, isBuffering: false, loadingText: 'プレイヤーを初期化中...' });
-    const pointerInPersistentBottomControlsRef = useRef(false);
     const showPlayerControls = useCallback((): void => {
         setControlsVisible(true);
         coreRef.current?.showControls();
@@ -119,25 +119,11 @@ function LivePlayer({
     }, []);
     const activatePlayerAudio = useCallback((): void => coreRef.current?.activateAudio(), []);
     const touchControls = useTouchPlayerControls(controlsVisible, showPlayerControls, hidePlayerControls, activatePlayerAudio);
-    const handlePointerMove = useCallback(
-        (event: ReactPointerEvent<HTMLElement>): void => {
-            if (event.pointerType === 'mouse' && persistentBottomControls) {
-                const playerRect = event.currentTarget.getBoundingClientRect();
-                const isInBottomControls = event.clientY >= playerRect.bottom - 56;
-                if (isInBottomControls) {
-                    if (!pointerInPersistentBottomControlsRef.current) {
-                        pointerInPersistentBottomControlsRef.current = true;
-                        setControlsVisible(false);
-                        onControlsVisibilityChange(false);
-                    }
-                    return;
-                }
-            }
-
-            pointerInPersistentBottomControlsRef.current = false;
-            showPlayerControls();
-        },
-        [onControlsVisibilityChange, persistentBottomControls, showPlayerControls],
+    const { handlePointerMove, handlePointerLeave, handleControlsVisibilityChange } = usePlayerPointerControls(
+        persistentBottomControls,
+        showPlayerControls,
+        setControlsVisible,
+        onControlsVisibilityChange,
     );
 
     useLayoutEffect(() => {
@@ -159,11 +145,7 @@ function LivePlayer({
             onStateChange: setState,
             onComment,
             onCommentPostAvailabilityChange,
-            onControlsVisibilityChange: visible => {
-                if (visible && pointerInPersistentBottomControlsRef.current) return;
-                setControlsVisible(visible);
-                onControlsVisibilityChange(visible);
-            },
+            onControlsVisibilityChange: handleControlsVisibilityChange,
             onControlsPortalReady: setControlsPortal,
             onError: error => console.error('[OnAirWatch]', error),
             onWarn: error => console.warn('[OnAirWatch]', error),
@@ -186,7 +168,7 @@ function LivePlayer({
         lowLatency,
         onComment,
         onCommentPostAvailabilityChange,
-        onControlsVisibilityChange,
+        handleControlsVisibilityChange,
         onSendCommentReady,
         src,
         sessionIdentity,
@@ -220,9 +202,7 @@ function LivePlayer({
             data-testid="onair-player"
             {...touchControls}
             onPointerMove={handlePointerMove}
-            onPointerLeave={() => {
-                pointerInPersistentBottomControlsRef.current = false;
-            }}
+            onPointerLeave={handlePointerLeave}
             sx={{
                 position: 'relative',
                 width: '100%',

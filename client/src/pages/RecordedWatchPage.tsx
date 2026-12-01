@@ -28,7 +28,7 @@ import {
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChannelItem, RecordedItem, Rule, VideoSubtitle } from '../../../api';
-import { type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppLayout } from '../components/AppLayout';
@@ -52,6 +52,7 @@ import { AssCommentCore } from '../core/player/AssCommentCore';
 import { type DPlayerTrackSetting, updateDPlayerTrackSettings } from '../core/player/DPlayerUi';
 import { CanvasSubtitleRenderer } from '../core/player/CanvasSubtitleRenderer';
 import { RecordedPlayerCore, type RecordedPlayerSourceType, type RecordedPlayerState } from '../core/player/RecordedPlayerCore';
+import { usePlayerPointerControls } from '../core/player/usePlayerPointerControls';
 import { useTouchPlayerControls } from '../core/player/useTouchPlayerControls';
 import { RecordedPlaybackTracker, type RecordedPlaybackSample } from '../core/player/RecordedPlaybackTracker';
 import type { JikkyoComment } from '../core/player/jikkyoComment';
@@ -190,7 +191,6 @@ function RecordedPlayer({
         qualityChangeRef.current = onQualityChange;
     }, [onQualityChange]);
     playbackBlockedRef.current = playbackBlocked;
-    const pointerInPersistentBottomControlsRef = useRef(false);
     const showPlayerControls = useCallback((): void => {
         setControlsVisible(true);
         coreRef.current?.showControls();
@@ -201,25 +201,11 @@ function RecordedPlayer({
     }, []);
     const activatePlayerAudio = useCallback((): void => coreRef.current?.activateAudio(), []);
     const touchControls = useTouchPlayerControls(controlsVisible, showPlayerControls, hidePlayerControls, activatePlayerAudio);
-    const handlePointerMove = useCallback(
-        (event: ReactPointerEvent<HTMLElement>): void => {
-            if (event.pointerType === 'mouse' && persistentBottomControls) {
-                const playerRect = event.currentTarget.getBoundingClientRect();
-                const isInBottomControls = event.clientY >= playerRect.bottom - 56;
-                if (isInBottomControls) {
-                    if (!pointerInPersistentBottomControlsRef.current) {
-                        pointerInPersistentBottomControlsRef.current = true;
-                        setControlsVisible(false);
-                        onControlsVisibilityChange(false);
-                    }
-                    return;
-                }
-            }
-
-            pointerInPersistentBottomControlsRef.current = false;
-            showPlayerControls();
-        },
-        [onControlsVisibilityChange, persistentBottomControls, showPlayerControls],
+    const { handlePointerMove, handlePointerLeave, handleControlsVisibilityChange } = usePlayerPointerControls(
+        persistentBottomControls,
+        showPlayerControls,
+        setControlsVisible,
+        onControlsVisibilityChange,
     );
 
     useLayoutEffect(() => {
@@ -278,11 +264,7 @@ function RecordedPlayer({
             onCommentsChange,
             onCommentPositionChange,
             onCommentStatus,
-            onControlsVisibilityChange: visible => {
-                if (visible && pointerInPersistentBottomControlsRef.current) return;
-                setControlsVisible(visible);
-                onControlsVisibilityChange(visible);
-            },
+            onControlsVisibilityChange: handleControlsVisibilityChange,
             onControlsPortalReady: setControlsPortal,
             onError: error => console.error('[RecordedWatch]', error),
         });
@@ -308,7 +290,7 @@ function RecordedPlayer({
         onCommentPositionChange,
         onCommentStatus,
         onCommentsReset,
-        onControlsVisibilityChange,
+        handleControlsVisibilityChange,
         onVideoReady,
         qualityOptions,
         resumePlaying,
@@ -420,9 +402,7 @@ function RecordedPlayer({
         <Box
             {...touchControls}
             onPointerMove={handlePointerMove}
-            onPointerLeave={() => {
-                pointerInPersistentBottomControlsRef.current = false;
-            }}
+            onPointerLeave={handlePointerLeave}
             sx={{
                 position: 'relative',
                 width: '100%',
