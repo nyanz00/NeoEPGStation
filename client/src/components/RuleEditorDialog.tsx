@@ -87,7 +87,7 @@ interface RuleEditorDialogProps {
     rule?: Rule;
     bulkTargets?: BulkRuleTarget[];
     onClose: () => void;
-    onSaved?: () => void;
+    onSaved?: (userId: number) => void;
     onBulkSaved?: (result: BulkRuleSaveResult) => void;
 }
 
@@ -267,6 +267,7 @@ export function RuleEditorDialog({
     const save = useMutation({
         mutationFn: async () => {
             if (typeof state.userId !== 'number') throw new Error('ルールを作成するユーザーを選択してください');
+            const userId = state.userId;
             const period = state.periodToAvoidDuplicate.length === 0 ? undefined : Number(state.periodToAvoidDuplicate);
             if (period !== undefined && (!Number.isFinite(period) || period < 0)) throw new Error('重複回避日数を正しく入力してください');
             const encodeStartDelayMinutes = Number(state.encodeStartDelayMinutes);
@@ -298,10 +299,10 @@ export function RuleEditorDialog({
             if (bulkTargets !== undefined) {
                 if (bulkTargets.length === 0) throw new Error('追加する作品がありません');
                 const pageSize = 1000;
-                const firstPage = await api.getRules({ type: 'normal', userId: state.userId, offset: 0, limit: pageSize });
+                const firstPage = await api.getRules({ type: 'normal', userId, offset: 0, limit: pageSize });
                 const existingRules = [...firstPage.rules];
                 for (let offset = pageSize; offset < firstPage.total; offset += pageSize) {
-                    const page = await api.getRules({ type: 'normal', userId: state.userId, offset, limit: pageSize });
+                    const page = await api.getRules({ type: 'normal', userId, offset, limit: pageSize });
                     existingRules.push(...page.rules);
                 }
                 const existingAnnictIds = new Set(existingRules.flatMap(item => (item.annictId === undefined ? [] : [item.annictId])));
@@ -320,7 +321,7 @@ export function RuleEditorDialog({
                     const resolved = applyBulkDirectoryDefaults(commonSaveOption, commonEncodeOption, target.title, state.copyKeywordToDirectory);
                     const option: AddRuleOption = {
                         isTimeSpecification: false,
-                        userId: state.userId,
+                        userId,
                         searchOption: target.searchOption,
                         reserveOption,
                         saveOption: resolved.saveOption,
@@ -354,7 +355,7 @@ export function RuleEditorDialog({
 
             const option: AddRuleOption = {
                 isTimeSpecification: state.isTimeSpecification,
-                userId: state.userId,
+                userId,
                 searchOption: effectiveSearchOption,
                 reserveOption,
                 saveOption: commonSaveOption,
@@ -362,16 +363,17 @@ export function RuleEditorDialog({
             };
             if (rule !== undefined) {
                 const result = await api.updateRule(rule.id, option, settings.annictStopWatchingOnRuleDisable);
-                return { kind: 'single' as const, annictStatusError: result.annictStatusError, annictLinkError: result.annictLinkError };
+                return { kind: 'single' as const, userId, annictStatusError: result.annictStatusError, annictLinkError: result.annictLinkError };
             }
             const ruleId = await api.addRule(option);
-            if (annictId === undefined) return { kind: 'single' as const, annictStatusError: undefined, annictLinkError: undefined };
+            if (annictId === undefined) return { kind: 'single' as const, userId, annictStatusError: undefined, annictLinkError: undefined };
             try {
                 const linkResult = await api.linkAnnictRule(ruleId, annictId);
-                return { kind: 'single' as const, annictStatusError: linkResult.statusUpdateError, annictLinkError: undefined };
+                return { kind: 'single' as const, userId, annictStatusError: linkResult.statusUpdateError, annictLinkError: undefined };
             } catch (error) {
                 return {
                     kind: 'single' as const,
+                    userId,
                     annictStatusError: undefined,
                     annictLinkError: error instanceof Error ? error.message : 'Annict作品との関連付けに失敗しました',
                 };
@@ -398,7 +400,7 @@ export function RuleEditorDialog({
                 );
             }
             if (result.annictLinkError !== undefined) notify(`ルールは追加しましたが、Annict作品との関連付けに失敗しました: ${result.annictLinkError}`, 'warning');
-            onSaved?.();
+            onSaved?.(result.userId);
             onClose();
         },
         onError: error => notify(`ルールの保存に失敗しました: ${error.message}`, 'error'),

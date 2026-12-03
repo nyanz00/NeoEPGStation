@@ -44,6 +44,7 @@ import { PageSubHeader } from '../components/PageSubHeader';
 import { type BulkRuleSaveResult, type BulkRuleTarget, RuleEditorDialog } from '../components/RuleEditorDialog';
 import { workStartDateValue } from '../core/animeReleaseSort';
 import { animeStationKey, annictLocalChannelIds, buildAnimeSearchOption, buildBulkAnimeSearchOption, localDateFromIso } from '../core/animeRules';
+import { reserveCountQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
 import { isAudioVideoChannel, isPaidBroadcastChannel } from '../core/channels';
 import { useAppBack } from '../core/navigation';
@@ -1472,17 +1473,22 @@ export function AnimeDetailPage(): ReactNode {
                             annictPriorityChannelIds={annictLocalChannelIds(work.data?.programs ?? [], settings.annictExcludePaidChannels)}
                             annictId={annictId}
                             onClose={() => setRuleOpen(false)}
-                            onSaved={() => {
+                            onSaved={userId => {
                                 const returnParams = new URLSearchParams({ focus: String(annictId) });
                                 if (mode === 'rerun') returnParams.set('mode', 'rerun');
                                 if (returnYear !== undefined) returnParams.set('year', String(returnYear));
                                 if (isSeasonName(returnSeason)) returnParams.set('season', returnSeason);
                                 const returnPath = `/anime?${returnParams.toString()}`;
-                                void api
-                                    .getReserveCounts()
-                                    .then(counts => {
-                                        if (counts.conflicts > 0) navigate('/reserves?type=conflict');
-                                        else navigate(returnPath);
+                                void queryClient
+                                    .fetchQuery({
+                                        ...reserveCountQueryOptions({ type: 'conflict', userId, isHalfWidth: settings.isHalfWidthDisplayed }),
+                                        staleTime: 0,
+                                    })
+                                    .then(reserves => {
+                                        if (reserves.total > 0) {
+                                            const conflictParams = new URLSearchParams({ type: 'conflict', userId: String(userId) });
+                                            navigate(`/reserves?${conflictParams.toString()}`);
+                                        } else navigate(returnPath);
                                     })
                                     .catch(() => navigate(returnPath));
                             }}

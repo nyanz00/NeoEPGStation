@@ -827,7 +827,7 @@ export function RecordedPage(): ReactNode {
     const [mainMenuAnchor, setMainMenuAnchor] = useState<HTMLElement | null>(null);
     const [editMode, setEditMode] = useState(false);
     const [selected, setSelected] = useState<Set<number>>(new Set());
-    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [deleteRecords, setDeleteRecords] = useState<RecordedItem[] | null>(null);
     const [deleteOption, setDeleteOption] = useState<RecordedBulkDeleteOption>('all');
     const [deleteFileNames, setDeleteFileNames] = useState<string[]>([]);
     const deleteBusy = useRef(false);
@@ -934,15 +934,17 @@ export function RecordedPage(): ReactNode {
         [navigateRecordedQuery, searchParams],
     );
     const onUserChange = useCallback(
-        (value: ActiveUserId) => {
+        (value: ActiveUserId, source: 'initialization' | 'selection') => {
             setUserId(value);
-            setPage(1);
             const next = new URLSearchParams(searchParams);
-            next.delete('page');
+            if (source === 'selection') {
+                setPage(1);
+                next.delete('page');
+            }
             if (value === null) next.delete('userId');
             else next.set('userId', value.toString());
             // UserSelector initializes itself after its users query resolves;
-            // replacing avoids an extra history entry for that initialization.
+            // preserve pagination for that initialization and avoid an extra history entry.
             navigateRecordedQuery(next, true);
         },
         [navigateRecordedQuery, searchParams],
@@ -1081,14 +1083,14 @@ export function RecordedPage(): ReactNode {
     const deleteSelected = useMutation({
         mutationFn: (targets: RecordedBulkDeleteTarget[]) => deleteRecordedBulkTargets(targets, api.deleteRecorded, api.deleteVideo),
         onSuccess: async result => {
-            setDeleteOpen(false);
+            setDeleteRecords(null);
             setSelected(new Set(result.failed.map(entry => entry.item.id)));
             setEditMode(result.failed.length > 0);
             if (result.succeeded.length > 0) notify(`${result.succeeded.length}件の削除処理が完了しました。`, 'success');
             if (result.failed.length > 0) {
                 const detail = result.failed
                     .slice(0, 3)
-                    .map(entry => `${entry.item.name}: ${entry.error}`)
+                    .map(entry => `${entry.item.name}: ${entry.error === 'RecordedFilesChanged' ? '録画ファイルの構成が変わりました。削除対象を確認してください。' : entry.error}`)
                     .join(' / ');
                 notify(`${result.failed.length}件を削除できませんでした: ${detail}`, 'error');
             }
@@ -1189,8 +1191,8 @@ export function RecordedPage(): ReactNode {
     );
     const totalPages = Math.max(1, Math.ceil((records.data?.total ?? 0) / settings.recordedLength));
     const selectedRecords = records.data?.records.filter(item => selected.has(item.id)) ?? [];
-    const deleteFileOptions = getRecordedDeleteFileNames(selectedRecords);
-    const deleteTargets = createRecordedBulkDeleteTargets(selectedRecords, deleteOption, deleteFileNames);
+    const deleteFileOptions = getRecordedDeleteFileNames(deleteRecords ?? []);
+    const deleteTargets = createRecordedBulkDeleteTargets(deleteRecords ?? [], deleteOption, deleteFileNames);
     const selectedSize = selectedRecords.reduce((total, item) => total + (item.videoFiles?.reduce((subtotal, videoFile) => subtotal + videoFile.size, 0) ?? 0), 0);
     const hasEncodingSelection = selectedRecords.some(item => item.isEncoding);
     const currentRecordIds = records.data?.records.map(item => item.id) ?? [];
@@ -1327,7 +1329,7 @@ export function RecordedPage(): ReactNode {
                                             if (deleteBusy.current) return;
                                             setDeleteOption('all');
                                             setDeleteFileNames([]);
-                                            setDeleteOpen(true);
+                                            setDeleteRecords(selectedRecords);
                                         }}
                                     >
                                         <DeleteOutlineOutlined />
@@ -1964,8 +1966,8 @@ export function RecordedPage(): ReactNode {
             </Dialog>
 
             <Dialog
-                open={deleteOpen}
-                onClose={() => !deleteBusy.current && setDeleteOpen(false)}
+                open={deleteRecords !== null}
+                onClose={() => !deleteBusy.current && setDeleteRecords(null)}
                 maxWidth="xs"
                 fullWidth
                 aria-labelledby="recorded-bulk-delete-title"
@@ -1974,7 +1976,7 @@ export function RecordedPage(): ReactNode {
                 <DialogTitle id="recorded-bulk-delete-title">録画を削除</DialogTitle>
                 <DialogContent dividers sx={{ px: { xs: 2, sm: 3 }, py: 2, bgcolor: 'action.hover' }}>
                     <Typography variant="body2" sx={{ mb: 2 }}>
-                        選択した {selectedRecords.length} 件から削除するファイルを選択してください。
+                        選択した {deleteRecords?.length ?? 0} 件から削除するファイルを選択してください。
                     </Typography>
                     <FormControl fullWidth disabled={deleteSelected.isPending}>
                         <InputLabel>削除対象</InputLabel>
@@ -2007,7 +2009,7 @@ export function RecordedPage(): ReactNode {
                     )}
                 </DialogContent>
                 <DialogActions>
-                    <Button color="inherit" variant="outlined" disabled={deleteSelected.isPending} onClick={() => !deleteBusy.current && setDeleteOpen(false)}>
+                    <Button color="inherit" variant="outlined" disabled={deleteSelected.isPending} onClick={() => !deleteBusy.current && setDeleteRecords(null)}>
                         キャンセル
                     </Button>
                     <Button

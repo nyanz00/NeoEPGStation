@@ -78,6 +78,8 @@ test('whole-record deletion compares file identities independently of display or
     const files = [{ id: 71 }, { id: 72 }];
     assert.doesNotThrow(() => assertRecordedVideoFiles(files, [72, 71]));
     assert.throws(() => assertRecordedVideoFiles(files, [71, 73]), { message: 'RecordedFilesChanged' });
+    assert.throws(() => assertRecordedVideoFiles(files, []), { message: 'RecordedFilesChanged' });
+    assert.doesNotThrow(() => assertRecordedVideoFiles([], []));
     assert.doesNotThrow(() => assertRecordedVideoFiles(files, undefined));
 });
 

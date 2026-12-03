@@ -30,6 +30,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ProgramThumbnail } from '../components/ProgramThumbnail';
 import { RecordedItemActions } from '../components/RecordedItemActions';
+import { RecordingStopDialog } from '../components/RecordingStopDialog';
 import { programDialogPaper } from '../components/programDialogStyles';
 import { VueCompatiblePagination } from '../components/VueCompatiblePagination';
 import { recordingListQueryOptions } from '../core/api/listQueries';
@@ -508,34 +509,7 @@ export function RecordingPage(): ReactNode {
                     </Button>
                 </DialogActions>
             </Dialog>
-            <Dialog
-                open={stopTargets.length > 0}
-                onClose={() => !stop.isPending && setStopTargets([])}
-                fullWidth
-                maxWidth="sm"
-                slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}
-            >
-                <DialogTitle>録画を停止しますか？</DialogTitle>
-                <DialogContent dividers sx={{ px: { xs: 2, sm: 3 }, py: 2, bgcolor: 'action.hover' }}>
-                    <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                        {stopTargets.length === 1 ? `「${stopTargets[0].name}」` : `${stopTargets.length}件`}
-                        の録画を停止します。停止するまでに録画されたファイルは録画済みに残ります。予約も取り消されます。
-                    </Typography>
-                </DialogContent>
-                <DialogActions>
-                    <Button color="inherit" variant="outlined" disabled={stop.isPending} onClick={() => setStopTargets([])}>
-                        キャンセル
-                    </Button>
-                    <Button
-                        variant="contained"
-                        disabled={stop.isPending}
-                        onClick={() => stop.mutate(stopTargets.map(item => item.id))}
-                        sx={{ bgcolor: '#ffa726', color: '#111', '&:hover': { bgcolor: '#fb8c00' } }}
-                    >
-                        録画停止
-                    </Button>
-                </DialogActions>
-            </Dialog>
+            <RecordingStopDialog items={stopTargets} pending={stop.isPending} onClose={() => setStopTargets([])} onConfirm={() => stop.mutate(stopTargets.map(item => item.id))} />
         </>
     );
 }

@@ -409,7 +409,8 @@ export const api = {
         return (await apiClient.post<{ recordedId: RecordedId }>('/recorded', option)).data.recordedId;
     },
     async deleteRecorded(recordedId: RecordedId, expectedVideoFileIds?: readonly number[]): Promise<void> {
-        await apiClient.delete(`/recorded/${recordedId}`, { params: { expectedVideoFileIds: expectedVideoFileIds?.join(',') } });
+        const selection = expectedVideoFileIds?.length === 0 ? 'none' : expectedVideoFileIds?.join(',');
+        await apiClient.delete(`/recorded/${recordedId}`, { params: { expectedVideoFileIds: selection } });
     },
     async protectRecorded(recordedId: RecordedId): Promise<void> {
         await apiClient.put(`/recorded/${recordedId}/protect`);

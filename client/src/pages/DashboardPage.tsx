@@ -31,13 +31,14 @@ import {
     Typography,
 } from '@mui/material';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AddManualEncodeProgramOption, ChannelItem, GetRecordedOption, RecordedItem, ReserveItem, VideoFileId } from '../../../api';
+import type { AddManualEncodeProgramOption, ChannelItem, GetRecordedOption, RecordedId, RecordedItem, ReserveItem, VideoFileId } from '../../../api';
 import { type ReactNode, type UIEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ProgramThumbnail } from '../components/ProgramThumbnail';
 import { RecordedDropInfo } from '../components/RecordedDropInfo';
 import { RecordedItemActions } from '../components/RecordedItemActions';
+import { RecordingStopDialog } from '../components/RecordingStopDialog';
 import { ReserveProgramDialog } from '../components/ReserveProgramDialog';
 import { programDialogClose, programDialogFields, programDialogPaper } from '../components/programDialogStyles';
 import { recordingListQueryOptions, reserveCountQueryOptions, reserveListQueryOptions } from '../core/api/listQueries';
@@ -54,6 +55,10 @@ import { useSettings } from '../core/storage/settings';
 
 type DashboardColumnName = 'recording' | 'recorded' | 'reserves';
 type DashboardScrollPositions = Record<DashboardColumnName, number>;
+type RecordingStopTarget = {
+    source: 'recording' | 'recorded';
+    id: RecordedId;
+};
 
 const dashboardScrollPositions = new Map<string, DashboardScrollPositions>();
 const dashboardDesktopMedia = '@media (min-width:1023px)';
@@ -437,6 +442,7 @@ export function DashboardPage(): ReactNode {
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const [encodeTarget, setEncodeTarget] = useState<RecordedItem | null>(null);
+    const [stopTarget, setStopTarget] = useState<RecordingStopTarget | null>(null);
     const [reserveDetailTarget, setReserveDetailTarget] = useState<ReserveItem | null>(null);
     const [reserveMenuTarget, setReserveMenuTarget] = useState<{ item: ReserveItem; anchor: HTMLElement } | null>(null);
     const [reserveRemoveTarget, setReserveRemoveTarget] = useState<ReserveItem | null>(null);
@@ -483,8 +489,9 @@ export function DashboardPage(): ReactNode {
             if (value !== null) params.set(name, value);
         }
         params.set('page', '2');
+        params.set('userId', userId?.toString(10) ?? 'master');
         return params.toString();
-    }, [searchParams]);
+    }, [searchParams, userId]);
     const reservesMoreParams = new URLSearchParams({ type: 'normal', page: '2', userId: userId?.toString(10) ?? 'master' });
     const recordingMoreParams = new URLSearchParams({ page: '2', userId: userId?.toString(10) ?? 'master' });
 
@@ -499,6 +506,14 @@ export function DashboardPage(): ReactNode {
         return () => window.cancelAnimationFrame(frame);
     }, [allSettled, location.key]);
 
+    const currentStopTarget =
+        stopTarget === null
+            ? undefined
+            : (stopTarget.source === 'recording' ? recording.data?.records : recorded.data?.records)?.find(item => item.id === stopTarget.id && item.isRecording);
+    useEffect(() => {
+        if (stopTarget !== null && currentStopTarget === undefined) setStopTarget(null);
+    }, [currentStopTarget, stopTarget]);
+
     const saveColumnScroll = (name: DashboardColumnName, scrollTop: number): void => {
         const previous = dashboardScrollPositions.get(location.key) ?? { recording: 0, recorded: 0, reserves: 0 };
         dashboardScrollPositions.set(location.key, { ...previous, [name]: scrollTop });
@@ -506,9 +521,17 @@ export function DashboardPage(): ReactNode {
     const refreshRecording = (): void => {
         void queryClient.invalidateQueries({ queryKey: ['recording'] });
     };
+    const requestStop = (item: RecordedItem, source: RecordingStopTarget['source']): void => {
+        if (!item.isRecording) {
+            stopRecording.mutate(item);
+            return;
+        }
+        setStopTarget({ id: item.id, source });
+    };
     const stopRecording = useMutation({
         mutationFn: (item: RecordedItem) => (item.isRecording ? api.stopRecording(item.id) : api.stopRecordedEncode(item.id)),
         onSuccess: async (_data, item) => {
+            if (item.isRecording) setStopTarget(current => (current?.id === item.id ? null : current));
             notify(item.isRecording ? '録画を停止しました。録画済みの部分は保存されます。' : 'エンコードを停止しました。', 'success');
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ['recording'] }),
@@ -614,7 +637,7 @@ export function DashboardPage(): ReactNode {
                             onOpen={() => void navigate(`/recorded/detail/${item.id}`)}
                             onSearch={() => openRelatedRecorded(item)}
                             onEncode={() => setEncodeTarget(item)}
-                            onStop={() => stopRecording.mutate(item)}
+                            onStop={() => requestStop(item, 'recording')}
                             onChanged={refreshRecording}
                         />
                     ))}
@@ -643,7 +666,7 @@ export function DashboardPage(): ReactNode {
                             onOpen={() => void navigate(`/recorded/detail/${item.id}`)}
                             onSearch={() => openRelatedRecorded(item)}
                             onEncode={() => setEncodeTarget(item)}
-                            onStop={() => stopRecording.mutate(item)}
+                            onStop={() => requestStop(item, 'recorded')}
                             onChanged={refreshRecording}
                         />
                     ))}
@@ -683,6 +706,13 @@ export function DashboardPage(): ReactNode {
             </Box>
 
             <RecordedEncodeDialog item={encodeTarget} open={encodeTarget !== null} onClose={() => setEncodeTarget(null)} onChanged={refreshRecording} />
+
+            <RecordingStopDialog
+                items={currentStopTarget === undefined ? [] : [currentStopTarget]}
+                pending={stopRecording.isPending}
+                onClose={() => setStopTarget(null)}
+                onConfirm={() => currentStopTarget !== undefined && stopRecording.mutate(currentStopTarget)}
+            />
 
             <Menu
                 anchorEl={reserveMenuTarget?.anchor ?? null}

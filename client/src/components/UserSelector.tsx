@@ -6,7 +6,7 @@ import { useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
 
 interface UserSelectorProps {
     value: ActiveUserId;
-    onChange: (value: ActiveUserId) => void;
+    onChange: (value: ActiveUserId, source: 'initialization' | 'selection') => void;
     includeMaster?: boolean;
     label?: string;
     minWidth?: number | { xs?: number; sm?: number; md?: number; lg?: number; xl?: number };
@@ -24,11 +24,11 @@ export function UserSelector({ value, onChange, includeMaster = true, label = '�
             return;
         }
         if (includeMaster && activeUser === 'master') {
-            onChange('master');
+            onChange('master', 'initialization');
             return;
         }
         const preferred = typeof activeUser === 'number' ? users.data.users.find(user => user.id === activeUser)?.id : undefined;
-        onChange(preferred ?? users.data.users[0]?.id ?? (includeMaster ? 'master' : null));
+        onChange(preferred ?? users.data.users[0]?.id ?? (includeMaster ? 'master' : null), 'initialization');
     }, [activeUser, includeMaster, onChange, users.data, value]);
 
     return (
@@ -38,7 +38,7 @@ export function UserSelector({ value, onChange, includeMaster = true, label = '�
                 label={label}
                 value={value ?? ''}
                 disabled={users.isPending || users.isError || (hasNoUsers && !includeMaster)}
-                onChange={event => onChange(event.target.value as ActiveUserId)}
+                onChange={event => onChange(event.target.value as ActiveUserId, 'selection')}
             >
                 {includeMaster && <MenuItem value="master">master（すべて）</MenuItem>}
                 {users.isPending && <MenuItem value="">読み込み中…</MenuItem>}

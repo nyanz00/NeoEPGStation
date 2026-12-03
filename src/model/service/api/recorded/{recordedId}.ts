@@ -69,7 +69,9 @@ export const del: Operation = async (req, res) => {
     try {
         const selected = req.query.expectedVideoFileIds;
         let expectedIds: number[] | undefined;
-        if (selected !== undefined) {
+        if (selected === 'none') {
+            expectedIds = [];
+        } else if (selected !== undefined) {
             if (typeof selected !== 'string' || !/^[1-9]\d*(,[1-9]\d*)*$/.test(selected)) {
                 api.responseError(res, { code: 400, message: 'InvalidVideoFileIds' });
                 return;
@@ -98,8 +100,8 @@ del.apiDoc = {
         {
             name: 'expectedVideoFileIds',
             in: 'query',
-            description: '選択した動画ファイルID（カンマ区切り）。現在の全ファイルと一致するときだけ削除します。',
-            schema: { type: 'string', pattern: '^[1-9][0-9]*(,[1-9][0-9]*)*$' },
+            description: '確認時の全動画ファイルID（カンマ区切り、0件は none）。現在と一致する場合のみ削除。',
+            schema: { type: 'string', pattern: '^(none|[1-9][0-9]*(,[1-9][0-9]*)*)$' },
         },
     ],
     responses: {

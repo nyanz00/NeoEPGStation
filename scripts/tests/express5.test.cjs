@@ -132,6 +132,10 @@ for (const prefix of ['', '/neo']) {
             assert.equal(response.status, 200);
             assert.deepEqual(deleteCalls.at(-1), [123, [71, 72]]);
 
+            response = await request('/api/recorded/123?expectedVideoFileIds=none', { method: 'DELETE' });
+            assert.equal(response.status, 200);
+            assert.deepEqual(deleteCalls.at(-1), [123, []]);
+
             const callsBeforeMalformed = deleteCalls.length;
             for (const value of ['71,bad', '0,72', '71,71', '', '71,']) {
                 response = await request(`/api/recorded/123?expectedVideoFileIds=${value}`, { method: 'DELETE' });

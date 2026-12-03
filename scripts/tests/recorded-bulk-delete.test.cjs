@@ -129,14 +129,14 @@ test('original and encoded options select by type, while all removes every recor
     const calls = [];
     const result = await deleteRecordedBulkTargets(
         allTargets,
-        async id => calls.push(['recording', id]),
+        async (id, expectedIds) => calls.push(['recording', id, expectedIds]),
         async id => calls.push(['video', id]),
     );
     assert.deepEqual(allTargets.map(target => [target.item.id, target.deleteRecording, target.videoFileIds]), [
         [1, true, [11, 12]],
         [2, true, []],
     ]);
-    assert.deepEqual(calls, [['recording', 1], ['recording', 2]]);
+    assert.deepEqual(calls, [['recording', 1, [11, 12]], ['recording', 2, []]]);
     assert.deepEqual(result, { succeeded: [1, 2], failed: [] });
 });
 

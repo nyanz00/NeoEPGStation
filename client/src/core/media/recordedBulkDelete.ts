@@ -32,12 +32,12 @@ export function createRecordedBulkDeleteTargets(items: RecordedItem[], option: R
 
 export async function deleteRecordedBulkTargets(
     targets: RecordedBulkDeleteTarget[],
-    deleteRecording: (id: number) => Promise<void>,
+    deleteRecording: (id: number, expectedVideoFileIds: readonly number[]) => Promise<void>,
     deleteVideo: (id: number) => Promise<void>,
 ): Promise<{ succeeded: number[]; failed: { item: RecordedItem; error: string }[] }> {
     const results = await Promise.allSettled(
         targets.map(async target => {
-            if (target.deleteRecording) return deleteRecording(target.item.id);
+            if (target.deleteRecording) return deleteRecording(target.item.id, target.videoFileIds);
             const errors: string[] = [];
             for (const id of target.videoFileIds) {
                 try {
