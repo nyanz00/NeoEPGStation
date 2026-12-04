@@ -830,7 +830,7 @@ export function RecordedDetailPage(): ReactNode {
                     },
                 }}
             >
-                <DialogTitle>{item?.name ?? '録画'} - ドロップログ</DialogTitle>
+                <DialogTitle>{item?.name ?? '録画'} - droplog</DialogTitle>
                 <DialogContent dividers sx={{ px: { xs: 2, sm: 3 }, py: 2 }}>
                     {dropLogLoading ? (
                         <Box sx={{ py: 4, textAlign: 'center' }}>
