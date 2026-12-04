@@ -1013,7 +1013,7 @@ export function SettingsPage(): ReactNode {
                                 <SettingSection title="視聴">
                                     <SettingRow
                                         title="エンコーダー"
-                                        description="ライブ視聴とstreamingで使用するエンコーダー"
+                                        description="ライブ視聴とSTREAMINGで使用するエンコーダー"
                                         control={
                                             <FormControl size="small" sx={{ minWidth: 220 }}>
                                                 <InputLabel>エンコーダー</InputLabel>
@@ -1033,7 +1033,7 @@ export function SettingsPage(): ReactNode {
                                     />
                                     <SettingRow
                                         title="デフォルト画質"
-                                        description="ライブ視聴のデフォルト画質"
+                                        description="ライブ視聴とSTREAMINGのデフォルト画質"
                                         control={
                                             <FormControl size="small" sx={{ minWidth: 220 }}>
                                                 <InputLabel>画質</InputLabel>
