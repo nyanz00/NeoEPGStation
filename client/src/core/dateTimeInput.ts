@@ -41,59 +41,6 @@ export function parseTimeText(value: string): { hour: number; minute: number } |
     return hour <= 23 && minute <= 59 ? { hour, minute } : null;
 }
 
-export function datePickerValueToDate(value: string): Date | null {
-    const isoDate = parseDateText(value);
-    if (isoDate === null) return null;
-    const [year, month, day] = isoDate.split('-').map(Number);
-    const date = new Date(0);
-    date.setFullYear(year, month - 1, day);
-    date.setHours(0, 0, 0, 0);
-    return date;
-}
-
-export function datePickerDateToValue(value: Date): string | null {
-    if (!Number.isFinite(value.getTime())) return null;
-    const year = String(value.getFullYear()).padStart(4, '0');
-    const month = String(value.getMonth() + 1).padStart(2, '0');
-    const day = String(value.getDate()).padStart(2, '0');
-    return parseDateText(`${year}-${month}-${day}`);
-}
-
-export function timePickerValueToDate(value: string): Date | null {
-    const parsed = parseTimeText(value);
-    if (parsed === null) return null;
-    const date = new Date(2000, 0, 1, parsed.hour, parsed.minute, 0, 0);
-    return date;
-}
-
-export function timePickerDateToValue(value: Date): string | null {
-    if (!Number.isFinite(value.getTime())) return null;
-    const text = `${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}`;
-    return parseTimeText(text) === null ? null : text;
-}
-
-export function dateTimeValueParts(value: string): { date: string; time: string } | null {
-    const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(value);
-    if (match === null || parseDateText(match[1]) === null || parseTimeText(match[2]) === null) return null;
-    return { date: match[1], time: match[2] };
-}
-
-export function dateTimePickerValueToDate(value: string): Date | null {
-    const parts = dateTimeValueParts(value);
-    if (parts === null) return null;
-    const date = datePickerValueToDate(parts.date);
-    const time = parseTimeText(parts.time);
-    if (date === null || time === null) return null;
-    date.setHours(time.hour, time.minute, 0, 0);
-    return date;
-}
-
-export function dateTimePickerDateToValue(value: Date): string | null {
-    const date = datePickerDateToValue(value);
-    const time = timePickerDateToValue(value);
-    return date === null || time === null ? null : `${date}T${time}`;
-}
-
 export function combineDateTimeValue(date: string, time: string): string | null {
     const isoDate = parseDateText(date);
     if (isoDate === null || parseTimeText(time) === null) return null;

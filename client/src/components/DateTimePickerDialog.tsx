@@ -4,26 +4,31 @@ import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, 
 import { useEffect, useState, type ReactNode } from 'react';
 import dayjs, { type Dayjs } from 'dayjs';
 import 'dayjs/locale/ja';
+import utc from 'dayjs/plugin/utc';
 import updateLocale from 'dayjs/plugin/updateLocale';
 import { DateCalendar } from '@mui/x-date-pickers/DateCalendar';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { TimeClock } from '@mui/x-date-pickers/TimeClock';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { jaJP } from '@mui/x-date-pickers/locales';
-import {
-    datePickerDateToValue,
-    datePickerValueToDate,
-    dateTimePickerDateToValue,
-    dateTimePickerValueToDate,
-    timePickerDateToValue,
-    timePickerValueToDate,
-} from '../core/dateTimeInput';
+import { JST_OFFSET_MS, jstDateTimeParts, jstDateTimeToEpoch, parseJstDateTimeInput } from '../core/jst';
 import { programDialogPaper } from './programDialogStyles';
 
+dayjs.extend(utc);
 dayjs.extend(updateLocale);
 dayjs.updateLocale('ja', { weekStart: 1 });
 
 export type DateTimePickerMode = 'date' | 'time' | 'datetime';
+
+// The picker edits Japanese clock fields in UTC mode so the device's DST cannot skip an hour.
+// Use the same clock for MUI's notion of "today" (calendar highlight and keyboard navigation).
+class JstCalendarAdapter extends AdapterDayjs {
+    constructor(...options: ConstructorParameters<typeof AdapterDayjs>) {
+        super(...options);
+        const createDate = this.date;
+        this.date = <T extends string | null | undefined>(value?: T) => createDate(value === undefined ? (new Date(Date.now() + JST_OFFSET_MS).toISOString() as T) : value, 'UTC');
+    }
+}
 
 interface DateTimePickerDialogProps {
     open: boolean;
@@ -35,8 +40,9 @@ interface DateTimePickerDialogProps {
 }
 
 function initialPickerValue(mode: DateTimePickerMode, value: string): Dayjs {
-    const pickedDate = mode === 'date' ? datePickerValueToDate(value) : mode === 'time' ? timePickerValueToDate(value) : dateTimePickerValueToDate(value);
-    return dayjs(pickedDate ?? new Date());
+    const now = Date.now();
+    const timestamp = mode === 'date' ? jstDateTimeToEpoch(value, '00:00') : mode === 'time' ? jstDateTimeToEpoch(jstDateTimeParts(now).date, value) : parseJstDateTimeInput(value);
+    return dayjs.utc((timestamp ?? now) + JST_OFFSET_MS);
 }
 
 export function DateTimePickerDialog({ open, mode, value, label, onClose, onCommit }: DateTimePickerDialogProps): ReactNode {
@@ -47,9 +53,7 @@ export function DateTimePickerDialog({ open, mode, value, label, onClose, onComm
     }, [mode, open, value]);
 
     const commit = (): void => {
-        const selected =
-            mode === 'date' ? datePickerDateToValue(draft.toDate()) : mode === 'time' ? timePickerDateToValue(draft.toDate()) : dateTimePickerDateToValue(draft.toDate());
-        if (selected !== null) onCommit(selected);
+        if (draft.isValid()) onCommit(draft.format(mode === 'date' ? 'YYYY-MM-DD' : mode === 'time' ? 'HH:mm' : 'YYYY-MM-DDTHH:mm'));
     };
 
     return (
@@ -62,7 +66,7 @@ export function DateTimePickerDialog({ open, mode, value, label, onClose, onComm
         >
             <DialogTitle>{label}を選択</DialogTitle>
             <DialogContent sx={{ display: 'grid', placeItems: 'center', px: { xs: 1, sm: 2 }, py: 1 }}>
-                <LocalizationProvider dateAdapter={AdapterDayjs} adapterLocale="ja" localeText={jaJP.components.MuiLocalizationProvider.defaultProps.localeText}>
+                <LocalizationProvider dateAdapter={JstCalendarAdapter} adapterLocale="ja" localeText={jaJP.components.MuiLocalizationProvider.defaultProps.localeText}>
                     {mode === 'date' ? (
                         <DateCalendar
                             value={draft}

@@ -43,10 +43,11 @@ import { readableLinkColor } from '../components/LinkifiedProgramText';
 import { PageSubHeader } from '../components/PageSubHeader';
 import { type BulkRuleSaveResult, type BulkRuleTarget, RuleEditorDialog } from '../components/RuleEditorDialog';
 import { workStartDateValue } from '../core/animeReleaseSort';
-import { animeStationKey, annictLocalChannelIds, buildAnimeSearchOption, buildBulkAnimeSearchOption, localDateFromIso } from '../core/animeRules';
+import { animeProgramWeekMask, animeStationKey, annictLocalChannelIds, buildAnimeSearchOption, buildBulkAnimeSearchOption } from '../core/animeRules';
 import { reserveCountQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
 import { isAudioVideoChannel, isPaidBroadcastChannel } from '../core/channels';
+import { JST_TIME_ZONE, jstDateTimeParts } from '../core/jst';
 import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
 import { rememberAppScrollPosition } from '../core/scrollRestoration';
@@ -72,10 +73,9 @@ function MdiCheckBoldIcon(): ReactNode {
 }
 
 function currentSeason(): string {
-    const now = new Date();
-    now.setDate(now.getDate() + 7);
+    const [year, month] = jstDateTimeParts(Date.now() + 7 * 24 * 60 * 60 * 1_000).date.split('-');
     const names: SeasonName[] = ['winter', 'winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn'];
-    return `${now.getFullYear()}-${names[now.getMonth()]}`;
+    return `${year}-${names[Number(month) - 1]}`;
 }
 
 function isSeasonName(value: string | null): value is SeasonName {
@@ -258,6 +258,7 @@ function programDate(program: AnnictProgram): string {
         weekday: 'short',
         hour: '2-digit',
         minute: '2-digit',
+        timeZone: JST_TIME_ZONE,
     }).format(new Date(program.startedAt));
 }
 
@@ -661,7 +662,10 @@ export function AnimePage(): ReactNode {
         if (!writeAvailable && watchingOnly) setWatchingOnly(false);
     }, [watchingOnly, writeAvailable]);
 
-    const years = useMemo(() => Array.from({ length: 7 }, (_, index) => new Date().getFullYear() + 1 - index), []);
+    const years = useMemo(() => {
+        const year = Number(jstDateTimeParts(Date.now()).date.slice(0, 4));
+        return Array.from({ length: 7 }, (_, index) => year + 1 - index);
+    }, []);
     const visibleWorks = useMemo(() => {
         const keyword = filterKeyword.normalize('NFKC').trim().toLocaleLowerCase('ja-JP');
         const filtered =
@@ -1263,10 +1267,7 @@ export function AnimeDetailPage(): ReactNode {
     );
     const effectiveSearchChannelIds = selectedChannelIds.length > 0 ? selectedChannelIds : freeFallbackChannelIds;
     const selectedWeek = useMemo(
-        () =>
-            selectedSupplementalChannelIds.size > 0 || selectedUnscheduledChannels.length > 0
-                ? 0x7f
-                : selectedPrograms.reduce((value, program) => value | (1 << new Date(program.startedAt).getDay()), 0),
+        () => (selectedSupplementalChannelIds.size > 0 || selectedUnscheduledChannels.length > 0 ? 0x7f : animeProgramWeekMask(selectedPrograms)),
         [selectedPrograms, selectedUnscheduledChannels, selectedSupplementalChannelIds.size],
     );
     const titleOnlyFallback = firstPrograms.length === 0 && unscheduledChannels.length === 0 && selectedSupplementalChannelIds.size === 0;
@@ -1290,7 +1291,7 @@ export function AnimeDetailPage(): ReactNode {
             week: searchOption.times?.[0]?.week ?? 0x7f,
             genre: searchOption.genres?.[0]?.genre ?? 7,
             channelIds: searchOption.channelIds,
-            startDate: searchStartAt === undefined ? undefined : localDateFromIso(new Date(searchStartAt).toISOString()),
+            startDate: searchStartAt === undefined ? undefined : jstDateTimeParts(searchStartAt).date,
             anime: { annictId, mode, year: returnYear, season: isSeasonName(returnSeason) ? returnSeason : undefined },
         });
         void navigate(path, { state: { fromAnimeDetail: true } });

@@ -28,9 +28,10 @@ function loadTypeScriptModule(relativePath, requireDependency = require) {
     return loaded.exports;
 }
 
-const options = loadTypeScriptModule('client/src/core/search/options.ts');
+const jst = loadTypeScriptModule('client/src/core/jst.ts');
+const options = loadTypeScriptModule('client/src/core/search/options.ts', id => (id === '../jst' ? jst : require(id)));
 const route = loadTypeScriptModule('client/src/core/search/route.ts', id =>
-    id === './options' ? options : require(id),
+    id === './options' ? options : id === '../jst' ? jst : require(id),
 );
 const timeRule = loadTypeScriptModule('client/src/core/search/timeRule.ts');
 const sessionValues = new Map();

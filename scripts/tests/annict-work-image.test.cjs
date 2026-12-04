@@ -49,8 +49,69 @@ test('undated registered TV stations remain selectable without web streaming dat
     const option = animeRules.buildBulkAnimeSearchOption(work, false, [], Date.parse('2026-09-29'));
     assert.deepEqual(option.channelIds, [11]);
     assert.equal(option.times[0].week, 0x7f);
-    assert.equal(option.searchPeriods[0].startAt, new Date('2026-10-05T00:00:00').getTime());
+    assert.equal(option.searchPeriods[0].startAt, Date.parse('2026-10-04T15:00:00Z'));
     assert.equal(animeRules.firstBroadcastSearchPeriods({}), undefined);
+});
+
+test('anime broadcast dates and rule weekdays use JST across host time zones', () => {
+    const previousTimeZone = process.env.TZ;
+    const work = {
+        title: '作品',
+        firstProgramStartedAt: '2026-12-03T15:30:00Z',
+        releasedOn: '2026-12-04',
+        programs: [
+            {
+                annictId: 1,
+                channelAnnictId: 1,
+                channelName: 'TOKYO MX',
+                startedAt: '2026-12-03T15:30:00Z',
+                localChannels: [{ id: 12 }],
+            },
+            {
+                annictId: 2,
+                channelAnnictId: 2,
+                channelName: 'AT-X',
+                startedAt: '2026-12-03T15:30:00Z',
+                localChannels: [{ id: 13 }],
+            },
+        ],
+        unscheduledChannels: [],
+    };
+    const results = [];
+
+    try {
+        for (const timeZone of ['UTC', 'America/Los_Angeles', 'Asia/Tokyo']) {
+            process.env.TZ = timeZone;
+            const period = animeRules.firstBroadcastSearchPeriods(work);
+            const releasePeriod = animeRules.firstBroadcastSearchPeriods({
+                title: work.title,
+                releasedOn: work.releasedOn,
+            });
+            const bulk = animeRules.buildBulkAnimeSearchOption(work, true, [], Date.parse('2026-12-03T00:00:00Z'));
+            results.push({
+                dateOnly: animeRules.jstDateFromIso(work.releasedOn),
+                broadcastDate: animeRules.jstDateFromIso(work.firstProgramStartedAt),
+                periodStart: period?.[0]?.startAt,
+                releaseDatePeriodStart: releasePeriod?.[0]?.startAt,
+                bulkWeek: bulk.times[0].week,
+                receivableChannels: bulk.channelIds,
+            });
+        }
+    } finally {
+        if (previousTimeZone === undefined) delete process.env.TZ;
+        else process.env.TZ = previousTimeZone;
+    }
+
+    assert.deepEqual(results[0], results[1]);
+    assert.deepEqual(results[0], results[2]);
+    assert.deepEqual(results[0], {
+        dateOnly: '2026-12-04',
+        broadcastDate: '2026-12-04',
+        periodStart: Date.parse('2026-12-03T15:00:00Z'),
+        releaseDatePeriodStart: Date.parse('2026-12-03T15:00:00Z'),
+        bulkWeek: 0x20,
+        receivableChannels: [12],
+    });
 });
 
 test('work list start dates use receivable stations and respect paid-channel exclusion', async () => {
@@ -113,7 +174,7 @@ test('work detail does not expose an earliest streaming slot as its rule start d
     assert.equal(detail.unscheduledChannels[0].id, 11);
     assert.equal(
         animeRules.buildAnimeSearchOption(detail).searchPeriods[0].startAt,
-        new Date('2026-10-05T00:00:00').getTime(),
+        Date.parse('2026-10-04T15:00:00Z'),
     );
 });
 

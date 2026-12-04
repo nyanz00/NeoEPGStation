@@ -44,8 +44,10 @@ global.sessionStorage = {
     removeItem: key => sessionValues.delete(key),
 };
 const sessionHistory = loadTypeScriptModule('client/src/core/storage/sessionHistory.ts');
+const jst = loadTypeScriptModule('client/src/core/jst.ts');
 const manualReserve = loadTypeScriptModule('client/src/core/storage/manualReserve.ts', {
     './sessionHistory': sessionHistory,
+    '../jst': jst,
 });
 
 test('reservation user follows URL history and repairs deleted users', () => {
@@ -150,7 +152,14 @@ test('manual reservation history restores only its original route', () => {
     };
     sessionValues.set('manualReserveHistory:entry-key', JSON.stringify(snapshot));
     sessionValues.set('manualReserveHistoryKeys', JSON.stringify(['entry-key']));
-    assert.deepEqual(manualReserve.loadManualReserveHistory('entry-key', '?programId=100', 100), snapshot);
+    const restored = manualReserve.loadManualReserveHistory('entry-key', '?programId=100', 100);
+    assert.equal(jst.parseJstDateTimeInput(restored.timeSpecified.startAt), Date.parse(snapshot.timeSpecified.startAt));
+    assert.equal(jst.parseJstDateTimeInput(restored.timeSpecified.endAt), Date.parse(snapshot.timeSpecified.endAt));
+    manualReserve.saveManualReserveHistory('entry-key', snapshot);
+    assert.deepEqual(manualReserve.loadManualReserveHistory('entry-key', '?programId=100', 100), {
+        ...snapshot,
+        timeZone: 'Asia/Tokyo',
+    });
     assert.equal(manualReserve.loadManualReserveHistory('entry-key', '?programId=101', 100), null);
     assert.equal(manualReserve.loadManualReserveHistory('entry-key', '?programId=100', 101), null);
     manualReserve.saveManualReserveHistory('invalid-user', { ...snapshot, state: { ...snapshot.state, userId: 0 } });

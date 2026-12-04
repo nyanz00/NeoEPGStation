@@ -1,4 +1,5 @@
 import type { ActiveUserId } from './activeUser';
+import { formatJstDateTimeInput, JST_TIME_ZONE } from '../jst';
 import { createSessionHistoryStore } from './sessionHistory';
 
 export interface ManualReserveDraftEncodeSetting {
@@ -27,6 +28,7 @@ export interface ManualReserveDraftTimeSpecifiedState {
 }
 
 export interface ManualReserveHistorySnapshot {
+    timeZone?: typeof JST_TIME_ZONE;
     routeSearch: string;
     programId: number;
     state: ManualReserveDraftEditorState;
@@ -87,11 +89,22 @@ function isHistorySnapshot(value: unknown): value is ManualReserveHistorySnapsho
 const historyStore = createSessionHistoryStore<ManualReserveHistorySnapshot>('manualReserveHistory:', 'manualReserveHistoryKeys', isHistorySnapshot);
 
 export function loadManualReserveHistory(locationKey: string, routeSearch: string, programId: number): ManualReserveHistorySnapshot | null {
-    return historyStore.load(locationKey, value => value.routeSearch === routeSearch && value.programId === programId);
+    const snapshot = historyStore.load(locationKey, value => value.routeSearch === routeSearch && value.programId === programId);
+    if (snapshot === null || snapshot.timeZone === JST_TIME_ZONE) return snapshot;
+    // Older drafts stored the browser's wall time. Preserve the instant they would have reserved.
+    const fromLocalTime = (value: string): string => {
+        const timestamp = Date.parse(value);
+        return Number.isFinite(timestamp) ? formatJstDateTimeInput(timestamp) : value;
+    };
+    return {
+        ...snapshot,
+        timeZone: JST_TIME_ZONE,
+        timeSpecified: { ...snapshot.timeSpecified, startAt: fromLocalTime(snapshot.timeSpecified.startAt), endAt: fromLocalTime(snapshot.timeSpecified.endAt) },
+    };
 }
 
 export function saveManualReserveHistory(locationKey: string, value: ManualReserveHistorySnapshot): void {
-    historyStore.save(locationKey, value);
+    historyStore.save(locationKey, { ...value, timeZone: JST_TIME_ZONE });
 }
 
 export function clearManualReserveHistory(locationKey: string): void {

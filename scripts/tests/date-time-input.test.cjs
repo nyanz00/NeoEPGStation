@@ -28,57 +28,23 @@ function loadTypeScript(relativePath, dependencies = {}) {
 }
 
 const dateTime = loadTypeScript('../../client/src/core/dateTimeInput.ts');
+const jst = loadTypeScript('../../client/src/core/jst.ts');
+const clientRequire = Module.createRequire(path.resolve(__dirname, '../../client/package.json'));
+const dayjs = clientRequire('dayjs');
 
-test('date and time inputs validate and round-trip picker values without timezone conversion', () => {
+test('date and time inputs validate Japanese broadcast dates and reject invalid dates', () => {
     assert.equal(dateTime.parseDateText('２０２４／０２／２９'), '2024-02-29');
     assert.equal(dateTime.parseDateText('2023/02/29'), null);
     assert.equal(dateTime.parseDateText('0000/01/01'), null);
     assert.equal(dateTime.parseDateText('2024-02-29'), '2024-02-29');
-    assert.deepEqual(dateTime.dateTimeValueParts('2024-02-29T23:59'), { date: '2024-02-29', time: '23:59' });
-    assert.equal(dateTime.dateTimeValueParts('2024-02-29T24:00'), null);
+    const midnight = Date.UTC(2024, 1, 28, 15);
+    assert.equal(jst.formatJstDateTimeInput(midnight), '2024-02-29T00:00');
+    assert.equal(jst.parseJstDateTimeInput('2024-02-29T00:00'), midnight);
+    assert.equal(jst.jstDateTimeToEpoch('2024-02-29', '24:00'), undefined);
+    assert.equal(jst.jstDateTimeToEpoch('2025-02-29', '23:59'), undefined);
     assert.equal(dateTime.formatDateTimeText('2024-02-29T23:59'), '2024/02/29 23:59');
     assert.equal(dateTime.parseDateTimeText('2024/02/29 23:59'), '2024-02-29T23:59');
-
-    const date = dateTime.datePickerValueToDate('2024-02-29');
-    assert.ok(date);
-    assert.equal(dateTime.datePickerDateToValue(date), '2024-02-29');
-    const time = dateTime.timePickerValueToDate('23:59');
-    assert.ok(time);
-    assert.equal(dateTime.timePickerDateToValue(time), '23:59');
-    const localDateTime = dateTime.dateTimePickerValueToDate('2024-02-29T23:59');
-    assert.ok(localDateTime);
-    assert.equal(dateTime.dateTimePickerDateToValue(localDateTime), '2024-02-29T23:59');
 });
-
-class MockDayjs {
-    constructor(value) {
-        this.value = new Date(value);
-    }
-    isValid() {
-        return Number.isFinite(this.value.getTime());
-    }
-    toDate() {
-        return new Date(this.value);
-    }
-    hour(value) {
-        if (value === undefined) return this.value.getHours();
-        const next = new Date(this.value);
-        next.setHours(value);
-        return new MockDayjs(next);
-    }
-    minute(value) {
-        if (value === undefined) return this.value.getMinutes();
-        const next = new Date(this.value);
-        next.setMinutes(value);
-        return new MockDayjs(next);
-    }
-    format(pattern) {
-        const pad = value => String(value).padStart(2, '0');
-        if (pattern === 'HH:mm') return `${pad(this.value.getHours())}:${pad(this.value.getMinutes())}`;
-        if (pattern === 'dd') return 'Mo';
-        return '';
-    }
-}
 
 function createHookHarness() {
     const states = [];
@@ -158,10 +124,6 @@ function loadDialog() {
         'Typography',
     ];
     const material = Object.fromEntries(muiNames.map(name => [name, name]));
-    const dayjs = value => new MockDayjs(value);
-    dayjs.extend = () => {};
-    dayjs.updateLocale = () => {};
-    dayjs.locale = () => 'ja';
     const dialog = loadTypeScript('../../client/src/components/DateTimePickerDialog.tsx', {
         '@mui/icons-material/CalendarMonthOutlined': { __esModule: true, default: 'CalendarMonthOutlined' },
         '@mui/icons-material/AccessTimeOutlined': { __esModule: true, default: 'AccessTimeOutlined' },
@@ -170,15 +132,20 @@ function loadDialog() {
         react: harness.hooks,
         dayjs: { __esModule: true, default: dayjs },
         'dayjs/locale/ja': {},
-        'dayjs/plugin/updateLocale': { __esModule: true, default: () => {} },
+        'dayjs/plugin/utc': { __esModule: true, default: clientRequire('dayjs/plugin/utc') },
+        'dayjs/plugin/updateLocale': { __esModule: true, default: clientRequire('dayjs/plugin/updateLocale') },
         '@mui/x-date-pickers/DateCalendar': { DateCalendar: 'DateCalendar' },
         '@mui/x-date-pickers/LocalizationProvider': { LocalizationProvider: 'LocalizationProvider' },
         '@mui/x-date-pickers/TimeClock': { TimeClock: 'TimeClock' },
-        '@mui/x-date-pickers/AdapterDayjs': { AdapterDayjs: 'AdapterDayjs' },
+        '@mui/x-date-pickers/AdapterDayjs': {
+            AdapterDayjs: class {
+                date = value => (value === null ? null : dayjs.utc(value));
+            },
+        },
         '@mui/x-date-pickers/locales': {
             jaJP: { components: { MuiLocalizationProvider: { defaultProps: { localeText: {} } } } },
         },
-        '../core/dateTimeInput': dateTime,
+        '../core/jst': jst,
         './programDialogStyles': { programDialogPaper: () => ({}) },
     });
     return { component: dialog.DateTimePickerDialog, harness };
@@ -198,7 +165,7 @@ test('picker cancellation discards draft changes; selection and clear commit exp
     };
     let tree = harness.render(component, props);
     const timeClock = descendants(tree, node => node.type === 'TimeClock')[0];
-    timeClock.props.onChange(new MockDayjs(new Date(2024, 1, 29, 1, 5)));
+    timeClock.props.onChange(dayjs.utc('2024-02-29T01:05'));
     tree = harness.render(component, props);
     descendants(tree, node => node.type === 'Button' && node.props.children === 'キャンセル')[0].props.onClick();
     assert.deepEqual(commits, []);
@@ -208,15 +175,34 @@ test('picker cancellation discards draft changes; selection and clear commit exp
     harness.render(component, props);
     props.open = true;
     tree = harness.render(component, props);
-    descendants(tree, node => node.type === 'DateCalendar')[0].props.onChange(
-        new MockDayjs(new Date(2024, 3, 30, 0, 0)),
-    );
+    descendants(tree, node => node.type === 'DateCalendar')[0].props.onChange(dayjs.utc('2024-04-30T00:00'));
     tree = harness.render(component, props);
-    descendants(tree, node => node.type === 'TimeClock')[0].props.onChange(new MockDayjs(new Date(2024, 3, 30, 1, 5)));
+    descendants(tree, node => node.type === 'TimeClock')[0].props.onChange(dayjs.utc('2024-04-30T01:05'));
     tree = harness.render(component, props);
     descendants(tree, node => node.type === 'Button' && node.props.children === '選択')[0].props.onClick();
     assert.deepEqual(commits, ['2024-04-30T01:05']);
 
     descendants(tree, node => node.type === 'Button' && node.props.children === 'クリア')[0].props.onClick();
     assert.deepEqual(commits, ['2024-04-30T01:05', '']);
+});
+
+test('calendar and clock preserve Japanese wall times including hours skipped by device DST', () => {
+    const { component, harness } = loadDialog();
+    for (const [mode, value] of [
+        ['date', '2026-03-08'],
+        ['time', '02:30'],
+        ['datetime', '2026-03-08T02:30'],
+    ]) {
+        const commits = [];
+        const tree = harness.render(component, {
+            open: true,
+            mode,
+            value,
+            label: '日時',
+            onClose() {},
+            onCommit: next => commits.push(next),
+        });
+        descendants(tree, node => node.type === 'Button' && node.props.children === '選択')[0].props.onClick();
+        assert.deepEqual(commits, [value]);
+    }
 });

@@ -307,7 +307,7 @@ test('Annict dates win conflicts while new television stations update details an
     assert.equal(detail.programs.find(value => value.source === 'syoboi').rebroadcast, false);
     const single = animeRules.buildAnimeSearchOption(detail, [11]);
     const bulk = animeRules.buildBulkAnimeSearchOption(detail, false, [], Date.parse('2026-09-30'));
-    assert.equal(single.searchPeriods[0].startAt, new Date('2026-10-05T00:00:00').getTime());
+    assert.equal(single.searchPeriods[0].startAt, Date.parse('2026-10-04T15:00:00Z'));
     assert.deepEqual(single.searchPeriods, bulk.searchPeriods);
     assert.deepEqual(bulk.channelIds.sort(), [11, 12]);
 });

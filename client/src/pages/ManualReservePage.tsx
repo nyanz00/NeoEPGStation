@@ -25,6 +25,7 @@ import { PageHeader } from '../components/PageHeader';
 import { DateTimeTextInput } from '../components/DateTimeInput';
 import { UserSelector } from '../components/UserSelector';
 import { api } from '../core/api/queries';
+import { formatJstDateTimeInput, parseJstDateTimeInput } from '../core/jst';
 import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
 import { invalidateReserveQueries } from '../core/reserves';
@@ -54,11 +55,6 @@ type EditorState = ManualReserveDraftEditorState;
 type EncodeSetting = ManualReserveDraftEncodeSetting;
 type TimeSpecifiedState = ManualReserveDraftTimeSpecifiedState;
 
-function localDateTime(value: number): string {
-    const date = new Date(value - new Date(value).getTimezoneOffset() * 60_000);
-    return date.toISOString().slice(0, 16);
-}
-
 function initialEditorState(userId: ActiveUserId): EditorState {
     return {
         userId: typeof userId === 'number' ? userId : null,
@@ -81,8 +77,8 @@ function initialTimeSpecifiedState(program: ScheduleProgramItem): TimeSpecifiedS
         enabled: false,
         name: program.name,
         channelId: program.channelId,
-        startAt: localDateTime(program.startAt),
-        endAt: localDateTime(program.endAt),
+        startAt: formatJstDateTimeInput(program.startAt),
+        endAt: formatJstDateTimeInput(program.endAt),
     };
 }
 
@@ -207,12 +203,12 @@ export function ManualReservePage(): ReactNode {
             if (program.data === undefined || timeSpecified === null) throw new Error('番組情報を読み込めませんでした');
             const option: ManualReserveOption = { ...buildOption(state), userId: state.userId };
             if (timeSpecified.enabled) {
-                const startAt = new Date(timeSpecified.startAt).getTime();
-                const endAt = new Date(timeSpecified.endAt).getTime();
+                const startAt = parseJstDateTimeInput(timeSpecified.startAt);
+                const endAt = parseJstDateTimeInput(timeSpecified.endAt);
                 if (timeSpecified.name.trim().length === 0 || typeof timeSpecified.channelId !== 'number') {
                     throw new Error('番組名と放送局を入力してください');
                 }
-                if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || startAt >= endAt) {
+                if (startAt === undefined || endAt === undefined || startAt >= endAt) {
                     throw new Error('開始・終了日時が正しくありません');
                 }
                 option.timeSpecifiedOption = {

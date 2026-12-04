@@ -12,6 +12,7 @@ import { ChannelSelector } from '../components/ChannelSelector';
 import { DateTextInput, TimeTextInput } from '../components/DateTimeInput';
 import { UserSelector } from '../components/UserSelector';
 import { api } from '../core/api/queries';
+import { jstDateTimeToEpoch } from '../core/jst';
 import { inferUploadFilename } from '../core/media/uploadFilename';
 import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
@@ -107,8 +108,8 @@ export function RecordedUploadPage(): ReactNode {
 
     const upload = async (): Promise<void> => {
         if (!canUpload || typeof userId !== 'number') return;
-        const startAt = hasCompleteStartAt ? new Date(`${date}T${time}:00`).getTime() : undefined;
-        if (startAt !== undefined && !Number.isFinite(startAt)) {
+        const startAt = hasCompleteStartAt ? jstDateTimeToEpoch(date, time) : undefined;
+        if (hasCompleteStartAt && startAt === undefined) {
             notify('日付または時刻が不正です。', 'error');
             return;
         }

@@ -2915,7 +2915,7 @@ class AnnictApiModel implements IAnnictApiModel {
     private seasonStart(year?: number, name?: string): number {
         const month: Record<string, number> = { winter: 0, spring: 3, summer: 6, autumn: 9 };
         return Number.isFinite(year) && name !== undefined && month[name.toLowerCase()] !== undefined
-            ? Date.UTC(year!, month[name.toLowerCase()], 1)
+            ? Date.UTC(year!, month[name.toLowerCase()], 1) - 9 * 60 * 60 * 1000
             : Date.now() - 120 * 24 * 60 * 60 * 1000;
     }
 

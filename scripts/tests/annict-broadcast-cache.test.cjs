@@ -78,6 +78,18 @@ test('season boundaries follow the actual quarter in Japan time', () => {
         assert.equal(model.broadcastSeasonFromDate(Date.parse(time)), expected);
 });
 
+test('Annict program lookback uses Japanese midnight as the start of each season', () => {
+    const model = Object.create(AnnictApiModel.prototype);
+    for (const [year, name, expected] of [
+        [2026, 'winter', '2025-12-31T15:00:00.000Z'],
+        [2026, 'spring', '2026-03-31T15:00:00.000Z'],
+        [2026, 'summer', '2026-06-30T15:00:00.000Z'],
+        [2026, 'autumn', '2026-09-30T15:00:00.000Z'],
+    ]) {
+        assert.equal(model.seasonStart(year, name), Date.parse(expected));
+    }
+});
+
 test('initial and cached work-list refreshes request 100 and 50 works per page', async t => {
     const root = temporaryRoot(t);
     const model = createModel(root);

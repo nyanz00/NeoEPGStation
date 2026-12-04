@@ -1,4 +1,5 @@
 import type { VideoFileType } from '../../../../api';
+import { jstDateTimeToEpoch } from '../jst';
 
 export interface UploadFilenameInference {
     date?: string;
@@ -17,22 +18,13 @@ interface ParsedDateTime {
 const TS_EXTENSIONS = new Set(['m2ts', 'mts', 'ts']);
 const ENCODE_SUFFIX_PATTERN = /^(?:amvfr|x26[45]|h26[45]|avc|hevc|qsvenc(?:c)?|nvenc(?:c)?|vceenc(?:c)?|ffmpeg)[a-z0-9._+]*$/i;
 
-function validDateTime(year: number, month: number, day: number, hour: number, minute: number): boolean {
-    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return false;
-    const value = new Date(year, month - 1, day, hour, minute);
-    return value.getFullYear() === year && value.getMonth() === month - 1 && value.getDate() === day;
-}
-
 function createDateTime(yearText: string, monthText: string, dayText: string, hourText: string, minuteText: string, remainder: string): ParsedDateTime | null {
-    const year = Number(yearText);
-    const month = Number(monthText);
-    const day = Number(dayText);
-    const hour = Number(hourText);
-    const minute = Number(minuteText);
-    if (!validDateTime(year, month, day, hour, minute)) return null;
+    const date = `${yearText}-${monthText.padStart(2, '0')}-${dayText.padStart(2, '0')}`;
+    const time = `${hourText.padStart(2, '0')}:${minuteText.padStart(2, '0')}`;
+    if (jstDateTimeToEpoch(date, time) === undefined) return null;
     return {
-        date: `${yearText.padStart(4, '0')}-${monthText.padStart(2, '0')}-${dayText.padStart(2, '0')}`,
-        time: `${hourText.padStart(2, '0')}:${minuteText.padStart(2, '0')}`,
+        date,
+        time,
         remainder: remainder.replace(/^[-_\s　]+/, '').trim(),
     };
 }
