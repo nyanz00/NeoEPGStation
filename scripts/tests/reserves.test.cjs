@@ -89,6 +89,12 @@ test('reservation removal dispatches each reserve state to its API', async () =>
     ]);
 });
 
+test('relay cancellation uses the same confirmation as its originating reservation', () => {
+    assert.equal(reserves.reserveChangeKind({ ruleId: 2, isEventRelay: true }), 'exclude');
+    assert.equal(reserves.reserveChangeKind({ isEventRelay: true }), 'delete');
+    assert.equal(reserves.reserveChangeKind({ ruleId: 2, isEventRelay: true, isSkip: true }), 'restoreSkip');
+});
+
 test('reservation invalidation refreshes lists, counts, and reserve queries', async () => {
     const keys = [];
     const queryClient = {

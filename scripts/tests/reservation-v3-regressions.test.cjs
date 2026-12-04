@@ -335,3 +335,62 @@ test('removeSkip clears sibling rule skips and createDiff does not re-add them f
         [11],
     );
 });
+
+test('excluding and restoring a rule relay only updates the relay, even beside an ordinary skip for the same rule', async () => {
+    const relay = createReserve({ id: 2, isEventRelay: true });
+    const sibling = createReserve({ id: 3, isSkip: true });
+    const parent = createReserve({ id: 1, programId: 123 });
+    const rows = new Map([parent, relay, sibling].map(row => [row.id, row]));
+    const { model } = createModel({
+        reserveDB: {
+            findId: async id => ({ ...rows.get(id) }),
+            findTimeRanges: async ({ excludeReserveId }) => [...rows.values()].filter(row => row.id !== excludeReserveId),
+            updateMany: async diff => {
+                assert.deepEqual(diff.insert, []);
+                assert.deepEqual(diff.delete, []);
+                assert.deepEqual(diff.update.map(row => row.id), [relay.id]);
+                rows.set(relay.id, diff.update[0]);
+            },
+        },
+    });
+    model.createDiff = ReservationManageModel.prototype.createDiff;
+
+    await model.cancel(relay.id, { excludeRuleRelay: true });
+    assert.equal(rows.get(relay.id).isSkip, true);
+    await model.removeSkip(relay.id);
+    assert.equal(rows.get(relay.id).isSkip, false);
+    assert.equal(rows.get(relay.id).isEventRelay, true);
+    assert.equal(rows.get(sibling.id).isSkip, true);
+    assert.equal(rows.get(parent.id).isSkip, false);
+});
+
+test('a rule rescan that matches its excluded relay does not recreate the reservation', async () => {
+    const relay = createReserve({ isEventRelay: true, isSkip: true });
+    const { model, calls } = createModel({
+        reserveDB: { findRuleId: async options => options.hasEventRelay ? [relay] : [] },
+        ruleDB: { findId: async () => ({ isTimeSpecification: false, reserveOption: { enable: true } }) },
+        programDB: { findRule: async () => [{ id: relay.programId }] },
+    });
+    await model.updateRule(relay.ruleId);
+    const [, newReserves, oldReserves] = calls.createDiff;
+    assert.deepEqual(newReserves, []);
+    assert.deepEqual(oldReserves, []);
+});
+
+test('cancelling a manual relay still deletes it', async () => {
+    const relay = createReserve({ isEventRelay: true, ruleId: null });
+    const { model, calls } = createModel({ reserveDB: { findId: async () => relay } });
+    await model.cancel(relay.id, { excludeRuleRelay: true });
+    const [, newReserves, oldReserves] = calls.createDiff;
+    assert.deepEqual(newReserves, []);
+    assert.deepEqual(oldReserves, [relay]);
+});
+
+test('finishing a recorded rule relay removes it without creating an exclusion', async () => {
+    const relay = createReserve({ isEventRelay: true });
+    const { model, calls } = createModel({ reserveDB: { findId: async () => relay } });
+    await model.cancel(relay.id);
+    const [, newReserves, oldReserves] = calls.createDiff;
+    assert.deepEqual(newReserves, []);
+    assert.deepEqual(oldReserves, [relay]);
+});

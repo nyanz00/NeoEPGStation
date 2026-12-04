@@ -15,6 +15,7 @@ import { LinkifiedProgramText } from './LinkifiedProgramText';
 import { ProgramBroadcastDetails } from './ProgramBroadcastDetails';
 import { ProgramDialogTitle, programDialogCloseTop, programDialogTitleBottomPadding } from './ProgramDialogTitle';
 import { programDialogClose, programDialogPaper } from './programDialogStyles';
+import { TruncatedNameChip } from './TruncatedNameChip';
 
 function reserveLabel(item: ReserveItem): string {
     if (item.isConflict) return '競合';
@@ -136,9 +137,9 @@ export function ReserveProgramDialog({
                                 sx={{ flexWrap: 'wrap', px: { xs: 2, sm: 3 }, py: 1, flex: '0 0 auto', borderTop: 1, borderColor: 'divider', bgcolor: 'action.hover' }}
                             >
                                 <Chip color={item.isConflict ? 'error' : 'primary'} label={reserveLabel(item)} />
-                                <Chip
+                                <TruncatedNameChip
                                     variant="outlined"
-                                    label={
+                                    name={
                                         users.isError
                                             ? '予約ユーザー取得失敗'
                                             : users.isPending

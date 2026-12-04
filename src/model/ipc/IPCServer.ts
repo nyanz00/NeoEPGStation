@@ -266,7 +266,7 @@ export default class IPCServer implements IIPCServer {
         // cancel
         index[ReserveationFunctions.cancel] = async msg => {
             const reserveId = this.getArgsValue<apid.ReserveId>(msg, 'reserveId');
-            await this.reservationManage.cancel(reserveId);
+            await this.reservationManage.cancel(reserveId, msg.args?.options);
         };
 
         // removeSkip

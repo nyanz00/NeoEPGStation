@@ -36,7 +36,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AddManualEncodeProgramOption, AnnictRecordedEpisodeInfo, RecordedItem, VideoFile, VideoFileId } from '../../../api';
 import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { parsePath, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { LinkifiedProgramText } from '../components/LinkifiedProgramText';
 import { RecordedItemActions } from '../components/RecordedItemActions';
@@ -584,8 +584,13 @@ export function RecordedDetailPage(): ReactNode {
                     onClose={() => setMoreAnchor(null)}
                     onSearch={() => {
                         const option = createRecordedRelatedSearchOption(item);
-                        const query = option.ruleId === undefined ? `keyword=${encodeURIComponent(option.keyword ?? '')}` : `ruleId=${option.ruleId.toString(10)}`;
-                        void navigate(`/recorded?${query}`);
+                        const params = new URLSearchParams();
+                        if (option.ruleId === undefined) params.set('keyword', option.keyword ?? '');
+                        else params.set('ruleId', option.ruleId.toString(10));
+                        const origin = typeof location.state?.appBack === 'string' ? parsePath(location.state.appBack) : undefined;
+                        const userId = origin?.pathname === '/recorded' ? new URLSearchParams(origin.search).get('userId') : null;
+                        if (userId !== null) params.set('userId', userId);
+                        void navigate(`/recorded?${params.toString()}`);
                     }}
                     onEncode={() => setEncodeOpen(true)}
                     onThumbnail={settings.isHideRecordedThumbnailButton && files.length > 0 ? () => setThumbnailOpen(true) : undefined}

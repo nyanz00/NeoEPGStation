@@ -24,8 +24,8 @@ import {
     Typography,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ChannelItem, RecordedId, RecordedItem, VideoFileId } from '../../../api';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import type { ChannelItem, RecordedId, RecordedItem } from '../../../api';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ProgramThumbnail } from '../components/ProgramThumbnail';
@@ -36,6 +36,7 @@ import { VueCompatiblePagination } from '../components/VueCompatiblePagination';
 import { recordingListQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
 import { createRecordedRelatedSearchOption } from '../core/media/recorded';
+import { createRecordedBulkDeleteTargets, deleteRecordedBulkTargets, type RecordedBulkDeleteTarget } from '../core/media/recordedBulkDelete';
 import { reconcileSelection } from '../core/selection';
 import { useNotifications } from '../core/notifications/Notifications';
 import { formatProgramDate, formatProgramTime, programDuration } from '../core/program';
@@ -178,7 +179,8 @@ export function RecordingPage(): ReactNode {
     const scopedUserId = userId !== undefined && Number.isSafeInteger(userId) && userId > 0 ? userId : undefined;
     const [editing, setEditing] = useState(false);
     const [selected, setSelected] = useState<Set<RecordedId>>(new Set());
-    const [confirmOpen, setConfirmOpen] = useState(false);
+    const [deleteTargets, setDeleteTargets] = useState<RecordedBulkDeleteTarget[] | null>(null);
+    const deleteBusy = useRef(false);
     const [stopTargets, setStopTargets] = useState<RecordedItem[]>([]);
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
@@ -201,14 +203,7 @@ export function RecordingPage(): ReactNode {
     });
     const pageCount = Math.max(1, Math.ceil((recording.data?.total ?? 0) / settings.recordingLength));
     const liveDropLogFileByRecordedId = useMemo(() => new Map((recordingDropStatus.data ?? []).map(status => [status.recordedId, status.dropLogFile])), [recordingDropStatus.data]);
-    const selectedVideoIds = useMemo(() => {
-        const ids: VideoFileId[] = [];
-        recording.data?.records.forEach(item => {
-            if (selected.has(item.id)) item.videoFiles?.forEach(video => ids.push(video.id));
-        });
-        return ids;
-    }, [recording.data, selected]);
-
+    const selectedWithFiles = (recording.data?.records ?? []).filter(item => selected.has(item.id) && (item.videoFiles?.length ?? 0) > 0);
     useEffect(() => {
         setEditing(false);
         setSelected(new Set());
@@ -223,7 +218,7 @@ export function RecordingPage(): ReactNode {
         });
     }, [recording.data]);
     useEffect(() => {
-        if (selected.size === 0) setConfirmOpen(false);
+        if (selected.size === 0) setDeleteTargets(null);
     }, [selected.size]);
     useEffect(() => {
         if (recording.isSuccess && page > pageCount) {
@@ -240,38 +235,34 @@ export function RecordingPage(): ReactNode {
     }, [page, pageCount, recording.isSuccess, setParams]);
 
     const remove = useMutation({
-        mutationFn: async () => {
-            const items = recording.data?.records.filter(item => selected.has(item.id)) ?? [];
-            const results = await Promise.allSettled(
-                items.map(async item => {
-                    if ((item.videoFiles?.length ?? 0) === 0) throw new Error('削除できる録画ファイルがありません');
-                    for (const video of item.videoFiles ?? []) await api.deleteVideo(video.id);
-                }),
-            );
-            return {
-                succeeded: items.filter((_item, index) => results[index].status === 'fulfilled').map(item => item.id),
-                failed: items
-                    .map((item, index) => ({ item, result: results[index] }))
-                    .filter((entry): entry is { item: RecordedItem; result: PromiseRejectedResult } => entry.result.status === 'rejected'),
-            };
-        },
-        onSuccess: async result => {
-            setConfirmOpen(false);
-            setSelected(new Set(result.failed.map(entry => entry.item.id)));
-            setEditing(result.failed.length > 0);
+        mutationFn: (targets: RecordedBulkDeleteTarget[]) => deleteRecordedBulkTargets(targets, api.deleteRecorded, api.deleteVideo),
+        onSuccess: result => {
+            setDeleteTargets(null);
+            const remaining = new Set(selected);
+            for (const id of result.succeeded) remaining.delete(id);
+            setSelected(remaining);
+            setEditing(remaining.size > 0);
             if (result.succeeded.length > 0) notify(`${result.succeeded.length}件の録画を削除しました`, 'success');
             if (result.failed.length > 0) {
                 const detail = result.failed
                     .slice(0, 3)
-                    .map(entry => `${entry.item.name}: ${entry.result.reason instanceof Error ? entry.result.reason.message : String(entry.result.reason)}`)
+                    .map(entry => `${entry.item.name}: ${entry.error === 'RecordedFilesChanged' ? '録画ファイルの構成が変わりました。削除対象を確認してください。' : entry.error}`)
                     .join(' / ');
                 notify(`${result.failed.length}件を削除できませんでした: ${detail}`, 'error');
             }
-            await queryClient.invalidateQueries({ queryKey: ['recording'] });
         },
-        onError: async error => {
+        onError: error => {
             notify(`録画の削除に失敗しました: ${error.message}`, 'error');
-            await queryClient.invalidateQueries({ queryKey: ['recording'] });
+        },
+        onSettled: async () => {
+            deleteBusy.current = false;
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['recording'] }),
+                queryClient.invalidateQueries({ queryKey: ['recorded'] }),
+                queryClient.invalidateQueries({ queryKey: ['recorded-options'] }),
+                queryClient.invalidateQueries({ queryKey: ['reserves'] }),
+                queryClient.invalidateQueries({ queryKey: ['reserve-lists'] }),
+            ]);
         },
     });
     const stop = useMutation({
@@ -320,12 +311,31 @@ export function RecordingPage(): ReactNode {
             else next.add(id);
             return next;
         });
+    const openDeleteConfirmation = (): void => {
+        if (remove.isPending) return;
+        const targets = createRecordedBulkDeleteTargets(selectedWithFiles, 'all', []);
+        setDeleteTargets(targets.length > 0 ? targets : null);
+    };
+    const confirmDelete = (): void => {
+        if (deleteBusy.current || remove.isPending || deleteTargets === null) return;
+        const visibleIds = new Set((recording.data?.records ?? []).map(item => item.id));
+        if (deleteTargets.some(target => !visibleIds.has(target.item.id))) {
+            setDeleteTargets(null);
+            setSelected(current => reconcileSelection(current, visibleIds));
+            notify('録画中の一覧が更新されました。削除対象を再選択して確認してください。', 'error');
+            void queryClient.invalidateQueries({ queryKey: ['recording'] });
+            return;
+        }
+        deleteBusy.current = true;
+        remove.mutate(deleteTargets);
+    };
     const selectAll = (): void => {
         const items = recording.data?.records ?? [];
         setSelected(current => (items.length > 0 && items.every(item => current.has(item.id)) ? new Set() : new Set(items.map(item => item.id))));
     };
     const isAllSelected = (recording.data?.records.length ?? 0) > 0 && (recording.data?.records.every(item => selected.has(item.id)) ?? false);
     const selectAllLabel = isAllSelected ? 'すべて解除' : 'すべて選択';
+    const deleteFileCount = deleteTargets?.reduce((count, target) => count + target.videoFileIds.length, 0) ?? 0;
     const openRelatedRecorded = (item: RecordedItem): void => {
         const option = createRecordedRelatedSearchOption(item);
         const query = option.ruleId === undefined ? `keyword=${encodeURIComponent(option.keyword ?? '')}` : `ruleId=${option.ruleId.toString(10)}`;
@@ -374,8 +384,8 @@ export function RecordingPage(): ReactNode {
                                         <IconButton
                                             aria-label="削除"
                                             data-page-header-accent="error"
-                                            disabled={selected.size === 0 || selectedVideoIds.length === 0}
-                                            onClick={() => setConfirmOpen(true)}
+                                            disabled={selectedWithFiles.length === 0 || remove.isPending}
+                                            onClick={openDeleteConfirmation}
                                         >
                                             <DeleteOutlineOutlined />
                                         </IconButton>
@@ -384,8 +394,8 @@ export function RecordingPage(): ReactNode {
                                 <Button
                                     data-page-header-accent="error"
                                     startIcon={<DeleteOutlineOutlined />}
-                                    disabled={selected.size === 0 || selectedVideoIds.length === 0}
-                                    onClick={() => setConfirmOpen(true)}
+                                    disabled={selectedWithFiles.length === 0 || remove.isPending}
+                                    onClick={openDeleteConfirmation}
                                     sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
                                 >
                                     削除
@@ -490,21 +500,27 @@ export function RecordingPage(): ReactNode {
                 )}
             </Box>
             <Dialog
-                open={confirmOpen}
-                onClose={() => !remove.isPending && setConfirmOpen(false)}
+                open={deleteTargets !== null}
+                onClose={() => {
+                    if (remove.isPending) return;
+                    setDeleteTargets(null);
+                }}
                 fullWidth
                 maxWidth="sm"
                 slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}
             >
                 <DialogTitle>録画中のファイルを削除しますか？</DialogTitle>
                 <DialogContent dividers sx={{ px: { xs: 2, sm: 3 }, py: 2, bgcolor: 'action.hover' }}>
-                    <Typography variant="body2">{selected.size}件の録画ファイルを削除します。録画処理にも影響します。</Typography>
+                    <Typography variant="body2">
+                        選択した番組のうち{deleteTargets?.length ?? 0}件の録画を停止し、動画ファイル{deleteFileCount}件を削除します。
+                        {deleteTargets !== null && selected.size > deleteTargets.length && '動画ファイルがない番組は削除せず、選択を残します。'}
+                    </Typography>
                 </DialogContent>
                 <DialogActions>
-                    <Button color="inherit" variant="outlined" disabled={remove.isPending} onClick={() => setConfirmOpen(false)}>
+                    <Button color="inherit" variant="outlined" disabled={remove.isPending} onClick={() => setDeleteTargets(null)}>
                         キャンセル
                     </Button>
-                    <Button color="error" variant="contained" disabled={remove.isPending} onClick={() => remove.mutate()}>
+                    <Button color="error" variant="contained" disabled={remove.isPending || deleteTargets === null} onClick={confirmDelete}>
                         削除
                     </Button>
                 </DialogActions>

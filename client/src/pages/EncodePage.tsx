@@ -15,9 +15,7 @@ import {
     Card,
     CardContent,
     Checkbox,
-    Chip,
     CircularProgress,
-    ClickAwayListener,
     Dialog,
     DialogActions,
     DialogContent,
@@ -35,6 +33,7 @@ import { programDialogPaper } from '../components/programDialogStyles';
 import { cancelEncodeBatch } from '../core/media/encodeBulkCancel';
 import { PageHeader } from '../components/PageHeader';
 import { ProgramThumbnail } from '../components/ProgramThumbnail';
+import { TruncatedNameChip } from '../components/TruncatedNameChip';
 import { api } from '../core/api/queries';
 import { useNotifications } from '../core/notifications/Notifications';
 import { formatProgramDate, formatProgramTime, programDuration } from '../core/program';
@@ -42,56 +41,21 @@ import { useSettings } from '../core/storage/settings';
 import { EncodeRecoverySection } from './EncodeRecoverySection';
 
 function EncodeBadge({ label, waiting, scheduled, mobile = false }: { label: string; waiting: boolean; scheduled: boolean; mobile?: boolean }): ReactNode {
-    const [labelElement, setLabelElement] = useState<HTMLSpanElement | null>(null);
-    const [truncated, setTruncated] = useState(false);
-    const [open, setOpen] = useState(false);
-
-    useEffect(() => {
-        if (labelElement === null) return;
-        const measure = (): void => {
-            const clipped = labelElement.clientWidth > 0 && labelElement.scrollWidth > labelElement.clientWidth;
-            setTruncated(clipped);
-            if (!clipped) setOpen(false);
-        };
-        measure();
-        const observer = new ResizeObserver(measure);
-        observer.observe(labelElement);
-        return () => observer.disconnect();
-    }, [label, labelElement]);
-
-    const chip = (
-        <Chip
+    return (
+        <TruncatedNameChip
+            name={label}
             size="small"
             color={waiting ? 'default' : 'primary'}
-            label={label}
-            slotProps={{ label: { ref: scheduled ? undefined : setLabelElement } }}
-            onClick={
-                !scheduled && truncated
-                    ? event => {
-                          event.stopPropagation();
-                          setOpen(true);
-                      }
-                    : undefined
-            }
+            showOverflowTooltip={!scheduled}
+            wrapLabel={mobile && scheduled}
+            maxWidth={mobile ? '100%' : scheduled ? 'none' : 'min(200px, 40%)'}
             sx={{
                 display: mobile ? { xs: 'inline-flex', sm: 'none' } : { xs: 'none', sm: 'inline-flex' },
                 alignSelf: mobile ? 'start' : undefined,
                 justifySelf: mobile ? 'start' : undefined,
-                maxWidth: mobile ? '100%' : scheduled ? undefined : 'min(200px, 40%)',
-                ...(mobile && scheduled
-                    ? { height: 'auto', minHeight: 24, '& .MuiChip-label': { py: 0.25, whiteSpace: 'normal', overflowWrap: 'anywhere' } }
-                    : { minWidth: 0, '& .MuiChip-label': { minWidth: 0 } }),
+                ...(mobile && scheduled ? { height: 'auto', minHeight: 24 } : {}),
             }}
         />
-    );
-    if (scheduled) return chip;
-    const tooltipOpen = truncated && open;
-    return (
-        <ClickAwayListener mouseEvent={tooltipOpen ? 'onPointerDown' : false} touchEvent={false} onClickAway={() => setOpen(false)}>
-            <Tooltip title={truncated ? label : ''} open={tooltipOpen} onOpen={() => setOpen(true)} onClose={() => setOpen(false)} disableInteractive disableTouchListener>
-                {chip}
-            </Tooltip>
-        </ClickAwayListener>
     );
 }
 

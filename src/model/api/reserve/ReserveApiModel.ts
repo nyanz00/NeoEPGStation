@@ -290,7 +290,7 @@ export default class ReserveApiModel implements IReserveApiModel {
      * @return Promise<void>
      */
     public cancel(reserveId: apid.ReserveId): Promise<void> {
-        return this.ipc.reserveation.cancel(reserveId);
+        return this.ipc.reserveation.cancel(reserveId, { excludeRuleRelay: true });
     }
 
     /**

@@ -38,6 +38,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { PageSubHeader } from '../components/PageSubHeader';
 import { ReserveProgramDialog } from '../components/ReserveProgramDialog';
+import { TruncatedNameChip } from '../components/TruncatedNameChip';
 import { UserSelector } from '../components/UserSelector';
 import { VueCompatiblePagination } from '../components/VueCompatiblePagination';
 import { programDialogPaper } from '../components/programDialogStyles';
@@ -110,6 +111,7 @@ function bulkReserveCopy(type: ReserveViewType, items: readonly ReserveItem[]): 
 function ReserveCard({
     item,
     channel,
+    ownerName,
     selected,
     editing,
     onSelect,
@@ -118,6 +120,7 @@ function ReserveCard({
 }: {
     item: ReserveItem;
     channel: string;
+    ownerName?: string;
     selected: boolean;
     editing: boolean;
     onSelect: () => void;
@@ -139,12 +142,13 @@ function ReserveCard({
             >
                 {editing && <Checkbox checked={selected} onChange={onSelect} onClick={event => event.stopPropagation()} />}
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                         <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
                             {item.name}
                         </Typography>
                         {status !== null && <Chip size="small" color={item.isConflict ? 'error' : 'default'} label={status} />}
                         <Chip size="small" variant="outlined" label={item.ruleId === undefined ? '手動' : 'ルール'} />
+                        {ownerName !== undefined && <TruncatedNameChip size="small" variant="outlined" name={ownerName} />}
                     </Stack>
                     <Typography variant="body2" color="text.secondary">
                         {channel}
@@ -184,6 +188,7 @@ export function ReservesPage(): ReactNode {
     const type = normalizeType(params.get('type'));
     const page = Math.max(1, Number(params.get('page')) || 1);
     const users = useQuery({ queryKey: ['users'], queryFn: api.getUsers });
+    const currentUserId = activeUser ?? users.data?.users[0]?.id;
     const resolvedUser = resolveReserveUserFilter(
         params.get('userId'),
         activeUser,
@@ -443,6 +448,11 @@ export function ReservesPage(): ReactNode {
                             key={item.id}
                             item={item}
                             channel={channelName(channels.data, item.channelId)}
+                            ownerName={
+                                type === 'skip' && item.userId !== undefined && item.userId !== currentUserId
+                                    ? (users.data?.users.find(user => user.id === item.userId)?.name ?? `ユーザーID: ${item.userId}`)
+                                    : undefined
+                            }
                             selected={selected.has(item.id)}
                             editing={editing}
                             onSelect={() => toggleSelected(item.id)}

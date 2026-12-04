@@ -2,6 +2,7 @@ import * as apid from '../../../api.js';
 import { OperatorErrorEncodeInfo, OperatorFinishEncodeInfo } from '../event/IOperatorEncodeEvent.js';
 import { AddVideoFileOption, UploadedVideoFileOption } from '../operator/recorded/IRecordedManageModel.js';
 import { RecordingDropLogFile } from '../operator/recording/IRecorderModel.js';
+import type { ReserveCancelOptions } from '../operator/reservation/IReservationManageModel.js';
 
 export interface IPCReservationManageModel {
     getBroadcastStatus(): Promise<apid.BroadcastStatus>;
@@ -9,7 +10,7 @@ export interface IPCReservationManageModel {
     update(reserveId: apid.ReserveId): Promise<void>;
     updateRule(ruleId: apid.RuleId): Promise<void>;
     updateAll(isUntilComplete: boolean): Promise<void>;
-    cancel(reserveId: apid.ReserveId): Promise<void>;
+    cancel(reserveId: apid.ReserveId, options?: ReserveCancelOptions): Promise<void>;
     removeSkip(reserveId: apid.ReserveId): Promise<void>;
     removeOverlap(reserveId: apid.ReserveId): Promise<void>;
     edit(reserveId: apid.ReserveId, option: apid.EditManualReserveOption): Promise<void>;

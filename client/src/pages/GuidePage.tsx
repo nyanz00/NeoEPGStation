@@ -48,6 +48,7 @@ import { LinkifiedProgramText } from '../components/LinkifiedProgramText';
 import { OnAirSelectStreamDialog } from '../components/OnAirSelectStreamDialog';
 import { ProgramDialogTitle, programDialogCloseTop, programDialogTitleBottomPadding } from '../components/ProgramDialogTitle';
 import { ProgramBroadcastDetails } from '../components/ProgramBroadcastDetails';
+import { TruncatedNameChip } from '../components/TruncatedNameChip';
 import { UserSelector } from '../components/UserSelector';
 import { api } from '../core/api/queries';
 import { isDefaultVisibleChannel } from '../core/channels';
@@ -332,6 +333,7 @@ export function GuideProgramDialog({
     const reserveStatusReady = reserveStatus === 'success';
     const reservationUsers = useQuery({ queryKey: ['users'], queryFn: api.getUsers, enabled: program !== null && reserve !== undefined });
     const actionableReserve = typeof activeUser === 'number' ? reserve?.entries.find(entry => entry.item.userId === activeUser) : undefined;
+    const hasMixedReserveKinds = reserve !== undefined && new Set(reserve.entries.map(entry => entry.kind)).size > 1;
     const [userId, setUserId] = useState<ActiveUserId>(typeof activeUser === 'number' ? activeUser : null);
     const [encodeMode, setEncodeMode] = useState(initialDialogSettings.encode === 'TS' ? '' : initialDialogSettings.encode);
     const [deleteOriginal, setDeleteOriginal] = useState(initialDialogSettings.isDeleteOriginalAfterEncode);
@@ -556,7 +558,14 @@ export function GuideProgramDialog({
                                             : reservationUsers.isPending
                                               ? 'ユーザー読込中…'
                                               : (reservationUserName ?? (entry.item.userId === undefined ? 'ユーザー未指定' : `ユーザーID: ${entry.item.userId}`));
-                                        return <Chip key={`${entry.kind}-${entry.item.reserveId}`} variant="outlined" label={`${userLabel}・${reserveKindLabel(entry.kind)}`} />;
+                                        return (
+                                            <TruncatedNameChip
+                                                key={`${entry.kind}-${entry.item.reserveId}`}
+                                                name={userLabel}
+                                                suffix={hasMixedReserveKinds ? reserveKindLabel(entry.kind) : undefined}
+                                                variant="outlined"
+                                            />
+                                        );
                                     })}
                                     {actionableReserve === undefined && (
                                         <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>

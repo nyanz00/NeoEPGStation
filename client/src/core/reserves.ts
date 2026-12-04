@@ -86,7 +86,7 @@ export function resolveReserveUserFilter(routeValue: string | null, activeUser: 
 export function reserveChangeKind(item: ReserveItem): 'restoreSkip' | 'restoreOverlap' | 'exclude' | 'delete' {
     if (item.isSkip) return 'restoreSkip';
     if (item.isOverlap) return 'restoreOverlap';
-    return item.ruleId !== undefined && !item.isEventRelay ? 'exclude' : 'delete';
+    return item.ruleId !== undefined ? 'exclude' : 'delete';
 }
 
 export const reserveChangeCopy = {

@@ -198,12 +198,13 @@ export default class IPCClient implements IIPCClient {
                     },
                 });
             },
-            cancel: (reserveId: apid.ReserveId) => {
+            cancel: (reserveId, options) => {
                 return this.send({
                     model: ModelName.reserveation,
                     func: ReserveationFunctions.cancel,
                     args: {
                         reserveId: reserveId,
+                        options,
                     },
                 });
             },

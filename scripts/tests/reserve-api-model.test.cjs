@@ -34,6 +34,14 @@ try {
 }
 const ReserveApiModel = loadedModule.exports.default;
 
+test('a user cancellation requests a reversible exclusion for rule relays', async () => {
+    const model = Object.create(ReserveApiModel.prototype);
+    const calls = [];
+    model.ipc = { reserveation: { cancel: async (...args) => calls.push(args) } };
+    await model.cancel(12);
+    assert.deepEqual(calls, [[12, { excludeRuleRelay: true }]]);
+});
+
 function createReserve(overrides = {}) {
     return {
         id: 1,
