@@ -20,7 +20,7 @@ import { api, type VideoAnalysisInfo } from '../core/api/queries';
 import { markRecordedAnnictEpisodeWatchedKeepalive } from '../core/api/annictEpisode';
 import { useNotifications } from '../core/notifications/Notifications';
 import { withBasePath } from '../core/path';
-import { getRecordedVideoDownloadRawURL, getRecordedVideoSchemeURL } from '../core/media/recorded';
+import { getRecordedVideoDownloadRawURL, getRecordedVideoSchemeURL, manualEncodeUnavailableReason } from '../core/media/recorded';
 import { formatBytes } from '../core/formatBytes';
 import type { ActiveUserId } from '../core/storage/activeUser';
 import { useSettings } from '../core/storage/settings';
@@ -194,7 +194,7 @@ export function RecordedItemActions({
                     <AccountCircleOutlined fontSize="small" sx={{ mr: 1.5 }} />
                     user
                 </MenuItem>
-                {!item.isRecording && (config.data?.encode.length ?? 0) > 0 && (
+                {config.data !== undefined && manualEncodeUnavailableReason(item.isRecording, config.data.encode) === undefined && (
                     <MenuItem onClick={() => closeThen(onEncode)}>
                         <SyncOutlined fontSize="small" sx={{ mr: 1.5 }} />
                         encode

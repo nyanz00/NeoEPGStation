@@ -6,6 +6,12 @@ import { buildURLScheme, getPlatformURLScheme, isAppleMobileDevice } from './url
 
 type URLSchemeKind = 'video' | 'download';
 
+export function manualEncodeUnavailableReason(isRecording: boolean, presets: readonly string[]): string | undefined {
+    if (isRecording) return '録画中のため、エンコードを追加できません。';
+    if (presets.length === 0) return 'エンコードプリセットが設定されていません。';
+    return undefined;
+}
+
 export function getRecordedVideoRawURL(videoFileId: number): string {
     return withBasePath(`/api/videos/${videoFileId}`);
 }

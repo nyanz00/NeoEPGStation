@@ -298,7 +298,17 @@ function DashboardColumn({ title, displayed, total, children, morePath, badge, e
     );
 }
 
-function RecordedEncodeDialog({ item, open, onClose, onChanged }: { item: RecordedItem | null; open: boolean; onClose: () => void; onChanged: () => void }): ReactNode {
+function RecordedEncodeDialog({
+    item,
+    open,
+    onClose,
+    onChanged,
+}: {
+    item: RecordedItem | null;
+    open: boolean;
+    onClose: (recordedId: number) => void;
+    onChanged: () => void;
+}): ReactNode {
     const [sourceVideoFileId, setSourceVideoFileId] = useState<VideoFileId | ''>('');
     const [directory, setDirectory] = useState('');
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
@@ -326,14 +336,15 @@ function RecordedEncodeDialog({ item, open, onClose, onChanged }: { item: Record
         setDirectory('');
     }, [item, open]);
     const close = (): void => {
+        if (addEncode.isPending || item === null) return;
         persist();
-        onClose();
+        onClose(item.id);
     };
     const addEncode = useMutation({
         mutationFn: (option: AddManualEncodeProgramOption) => api.addManualEncode(option),
-        onSuccess: async () => {
+        onSuccess: async (_data, option) => {
             notify('エンコードキューに追加しました。', 'success');
-            onClose();
+            onClose(option.recordedId);
             onChanged();
             await Promise.all([queryClient.invalidateQueries({ queryKey: ['encode'] }), queryClient.invalidateQueries({ queryKey: ['recorded'] })]);
         },
@@ -361,7 +372,7 @@ function RecordedEncodeDialog({ item, open, onClose, onChanged }: { item: Record
             }}
         >
             <DialogTitle id="dashboard-encode-program-title">{item?.name ?? '録画'}</DialogTitle>
-            <IconButton aria-label="閉じる" onClick={close} sx={programDialogClose}>
+            <IconButton aria-label="閉じる" disabled={addEncode.isPending} onClick={close} sx={programDialogClose}>
                 <CloseOutlined />
             </IconButton>
             <DialogContent dividers sx={{ px: { xs: 2, sm: 3 }, py: 1.5, bgcolor: 'action.hover' }}>
@@ -412,7 +423,7 @@ function RecordedEncodeDialog({ item, open, onClose, onChanged }: { item: Record
                 </Stack>
             </DialogContent>
             <DialogActions>
-                <Button color="inherit" variant="outlined" onClick={close}>
+                <Button color="inherit" variant="outlined" disabled={addEncode.isPending} onClick={close}>
                     キャンセル
                 </Button>
                 <Button
@@ -547,7 +558,7 @@ export function DashboardPage(): ReactNode {
         mutationFn: (item: ReserveItem) => removeReserveByItem(api, item),
         onSuccess: async (_data, item) => {
             notify(item.isSkip ? '除外から予約に戻しました。' : item.isOverlap ? '重複状態を解除しました。' : '予約をキャンセルしました。', 'success');
-            setReserveRemoveTarget(null);
+            setReserveRemoveTarget(current => (current?.id === item.id ? null : current));
             await invalidateReserveQueries(queryClient);
         },
         onError: async error => {
@@ -555,6 +566,9 @@ export function DashboardPage(): ReactNode {
             await invalidateReserveQueries(queryClient);
         },
     });
+    const closeReserveRemoval = (): void => {
+        if (!removeReserve.isPending) setReserveRemoveTarget(null);
+    };
     const openRelatedRecorded = (item: RecordedItem): void => {
         const option = createRecordedRelatedSearchOption(item);
         const params = new URLSearchParams();
@@ -705,7 +719,12 @@ export function DashboardPage(): ReactNode {
                 </DashboardColumn>
             </Box>
 
-            <RecordedEncodeDialog item={encodeTarget} open={encodeTarget !== null} onClose={() => setEncodeTarget(null)} onChanged={refreshRecording} />
+            <RecordedEncodeDialog
+                item={encodeTarget}
+                open={encodeTarget !== null}
+                onClose={recordedId => setEncodeTarget(current => (current?.id === recordedId ? null : current))}
+                onChanged={refreshRecording}
+            />
 
             <RecordingStopDialog
                 items={currentStopTarget === undefined ? [] : [currentStopTarget]}
@@ -770,7 +789,7 @@ export function DashboardPage(): ReactNode {
 
             <Dialog
                 open={reserveRemoveTarget !== null}
-                onClose={() => setReserveRemoveTarget(null)}
+                onClose={closeReserveRemoval}
                 disableScrollLock
                 fullWidth
                 maxWidth="xs"
@@ -790,7 +809,9 @@ export function DashboardPage(): ReactNode {
                     </Typography>
                 </DialogContent>
                 <DialogActions>
-                    <Button onClick={() => setReserveRemoveTarget(null)}>戻る</Button>
+                    <Button disabled={removeReserve.isPending} onClick={closeReserveRemoval}>
+                        戻る
+                    </Button>
                     <Button
                         color={reserveRemoveTarget?.isSkip || reserveRemoveTarget?.isOverlap ? 'primary' : 'error'}
                         variant="contained"
