@@ -239,14 +239,20 @@ export function GuideSizeSettingPage(): ReactNode {
         setValue({ tablet: { ...defaultGuideSizeSettings.tablet }, mobile: { ...defaultGuideSizeSettings.mobile } });
     };
     const saveSize = (): void => {
-        saveGuideSizeSettings(value);
+        if (!saveGuideSizeSettings(value)) {
+            notify('サイズ設定を保存できませんでした。ブラウザーの保存領域を確認してください。', 'error');
+            return;
+        }
         notify('保存されました', 'success');
     };
     const resetColors = (): void => {
         setColors(cloneGuideColorSettings(defaultGuideColorSettings));
     };
     const saveColors = (): void => {
-        saveGuideColorSettings(colors);
+        if (!saveGuideColorSettings(colors)) {
+            notify('番組表の色を保存できませんでした。ブラウザーの保存領域を確認してください。', 'error');
+            return;
+        }
         notify('番組表の色を保存しました', 'success');
     };
 

@@ -1026,7 +1026,10 @@ export function GuidePage(): ReactNode {
         setTimeAnchor(null);
     };
     const saveGenres = (): void => {
-        saveGuideGenreSettings(genreDraft);
+        if (!saveGuideGenreSettings(genreDraft)) {
+            notify('表示ジャンルを保存できませんでした。ブラウザーの保存領域を確認してください。', 'error');
+            return;
+        }
         setGenres({ ...genreDraft });
         setGenreDialogOpen(false);
     };

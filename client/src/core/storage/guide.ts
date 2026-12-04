@@ -113,6 +113,15 @@ function cloneSizeSettings(value: GuideSizeSettings): GuideSizeSettings {
     return { tablet: { ...value.tablet }, mobile: { ...value.mobile } };
 }
 
+function saveGuideSetting(key: string, value: unknown): boolean {
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 export function loadGuideSizeSettings(): GuideSizeSettings {
     try {
         const saved = localStorage.getItem('GuideSizeSetting');
@@ -127,8 +136,8 @@ export function loadGuideSizeSettings(): GuideSizeSettings {
     }
 }
 
-export function saveGuideSizeSettings(value: GuideSizeSettings): void {
-    localStorage.setItem('GuideSizeSetting', JSON.stringify(value));
+export function saveGuideSizeSettings(value: GuideSizeSettings): boolean {
+    return saveGuideSetting('GuideSizeSetting', value);
 }
 
 export function getEffectiveGuideSizeValue(value: GuideSizeSettings, target: keyof GuideSizeSettings): GuideSizeValue {
@@ -147,8 +156,8 @@ export function loadGuideGenreSettings(): GuideGenreSettings {
     }
 }
 
-export function saveGuideGenreSettings(value: GuideGenreSettings): void {
-    localStorage.setItem('GuideGenreSetting', JSON.stringify(value));
+export function saveGuideGenreSettings(value: GuideGenreSettings): boolean {
+    return saveGuideSetting('GuideGenreSetting', value);
 }
 
 export function loadGuideColorSettings(): GuideColorSettings {
@@ -172,8 +181,8 @@ export function loadGuideColorSettings(): GuideColorSettings {
     }
 }
 
-export function saveGuideColorSettings(value: GuideColorSettings): void {
-    localStorage.setItem('GuideColorSetting', JSON.stringify(value));
+export function saveGuideColorSettings(value: GuideColorSettings): boolean {
+    return saveGuideSetting('GuideColorSetting', value);
 }
 
 export function loadGuideProgramDialogSettings(): GuideProgramDialogSettings {
@@ -191,6 +200,6 @@ export function loadGuideProgramDialogSettings(): GuideProgramDialogSettings {
     }
 }
 
-export function saveGuideProgramDialogSettings(value: GuideProgramDialogSettings): void {
-    localStorage.setItem('GuideProgramDetailSetting', JSON.stringify(value));
+export function saveGuideProgramDialogSettings(value: GuideProgramDialogSettings): boolean {
+    return saveGuideSetting('GuideProgramDetailSetting', value);
 }
