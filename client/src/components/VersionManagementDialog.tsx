@@ -32,6 +32,8 @@ interface Props {
     onClose: () => void;
 }
 
+const RESTART_WAIT_TIMEOUT_MS = 5 * 60_000;
+
 const statusLabel: Record<string, string> = {
     running: '更新中',
     success: '成功',
@@ -87,26 +89,36 @@ export function VersionManagementDialog({ open, onClose }: Props): ReactNode {
         if (!restartRequested) return;
         let cancelled = false;
         let timer: number | undefined;
+        const deadline = Date.now() + RESTART_WAIT_TIMEOUT_MS;
         const pollRestart = async (): Promise<void> => {
             try {
                 const data = await systemUpdateQueryOptions.queryFn();
                 if (cancelled) return;
-                queryClient.setQueryData<SystemUpdateInfo>(systemUpdateQueryOptions.queryKey, data);
                 if (data.job?.restartRequired !== true) {
-                    setRestartRequested(false);
+                    // The restarted server serves rebuilt client assets with new chunk names,
+                    // so reload instead of continuing with the old bundle.
+                    notify('再起動が完了しました。画面を再読み込みします', 'info');
+                    window.location.reload();
                     return;
                 }
+                queryClient.setQueryData<SystemUpdateInfo>(systemUpdateQueryOptions.queryKey, data);
             } catch {
                 // The service is expected to be temporarily unavailable while restarting.
             }
-            if (!cancelled) timer = window.setTimeout(() => void pollRestart(), 2_000);
+            if (cancelled) return;
+            if (Date.now() >= deadline) {
+                setRestartRequested(false);
+                notify('再起動の完了を確認できませんでした。サービスの状態を確認してから画面を再読み込みしてください', 'warning');
+                return;
+            }
+            timer = window.setTimeout(() => void pollRestart(), 2_000);
         };
         timer = window.setTimeout(() => void pollRestart(), 1_500);
         return () => {
             cancelled = true;
             if (timer !== undefined) window.clearTimeout(timer);
         };
-    }, [queryClient, restartRequested]);
+    }, [notify, queryClient, restartRequested]);
 
     const start = useMutation({
         mutationFn: async (request: StartSystemUpdateOption) => {
