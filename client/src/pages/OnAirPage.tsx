@@ -5,7 +5,7 @@ import { Alert, Box, Card, CircularProgress, IconButton, LinearProgress, Stack, 
 import { useQuery } from '@tanstack/react-query';
 import type { ChannelJikkyoStatus, ChannelType, Schedule, ScheduleChannleItem } from '../../../api';
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { createPath, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { OnAirSelectStreamDialog } from '../components/OnAirSelectStreamDialog';
 import { PageHeader } from '../components/PageHeader';
 import { PageSubHeader } from '../components/PageSubHeader';
@@ -213,6 +213,7 @@ function OnAirCard({
 }
 
 export function OnAirPage(): ReactNode {
+    const location = useLocation();
     const settings = useSettings();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
@@ -281,7 +282,7 @@ export function OnAirPage(): ReactNode {
         const [pathname, query = ''] = path.split('?');
         const next = new URLSearchParams(query);
         if (activeWave.length > 0) next.set('wave', activeWave);
-        void navigate(`${pathname}?${next.toString()}`, { flushSync: true });
+        void navigate(`${pathname}?${next.toString()}`, { flushSync: true, state: { appBack: createPath(location) } });
     };
 
     return (

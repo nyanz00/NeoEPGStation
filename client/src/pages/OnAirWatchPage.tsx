@@ -33,14 +33,14 @@ import { useQuery } from '@tanstack/react-query';
 import type { ChannelJikkyoStatus, ChannelType, Schedule, ScheduleChannleItem, ScheduleProgramItem } from '../../../api';
 import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAppLayout } from '../components/AppLayout';
 import { TwitterPanel } from '../components/TwitterPanel';
 import { onAirReserveListQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
 import { onAirWaves, visibleOnAirSchedules } from '../core/channels';
 import { getLiveStreamURL, type LiveStreamType } from '../core/media/live';
-import { useAppBack } from '../core/navigation';
+import { appBackLabel, useAppBack } from '../core/navigation';
 import { withBasePath } from '../core/path';
 import { LiveMpegTsPlayerCore, type LiveMpegTsPlayerState } from '../core/player/LiveMpegTsPlayerCore';
 import { usePlayerPointerControls } from '../core/player/usePlayerPointerControls';
@@ -744,6 +744,7 @@ function CommentPanel({
 }
 
 export function OnAirWatchPage(): ReactNode {
+    const location = useLocation();
     const [searchParams, setSearchParams] = useSearchParams();
     const settings = useSettings();
     const activeUser = useActiveUser();
@@ -772,6 +773,7 @@ export function OnAirWatchPage(): ReactNode {
     const valid = Number.isSafeInteger(channelId) && channelId >= 0 && Number.isSafeInteger(mode) && mode >= 0 && quality.length > 0;
     const backPath = wave.length > 0 ? `/onair?wave=${encodeURIComponent(wave)}` : '/onair';
     const goBack = useAppBack(backPath);
+    const backTooltip = appBackLabel(location.state, backPath);
     const schedules = useQuery({
         queryKey: ['onair', settings.isHalfWidthDisplayed],
         queryFn: () => api.getBroadcastingSchedules({ isHalfWidth: settings.isHalfWidthDisplayed }),
@@ -893,7 +895,7 @@ export function OnAirWatchPage(): ReactNode {
         const next = new URLSearchParams(searchParams);
         next.set('channel', channel.id.toString(10));
         next.set('wave', channel.channelType);
-        setSearchParams(next, { replace: true });
+        setSearchParams(next, { replace: true, state: location.state });
         setPlayerKey(value => value + 1);
         setPanelOpen(true);
         setOverlayVisible(true);
@@ -1017,8 +1019,8 @@ export function OnAirWatchPage(): ReactNode {
                                         <MenuOutlined />
                                     </IconButton>
                                 </Tooltip>
-                                <Tooltip title="放映中へ戻る">
-                                    <IconButton color="inherit" onClick={goBack} aria-label="放映中へ戻る">
+                                <Tooltip title={backTooltip}>
+                                    <IconButton color="inherit" onClick={goBack} aria-label={backTooltip}>
                                         <ArrowBackOutlined />
                                     </IconButton>
                                 </Tooltip>

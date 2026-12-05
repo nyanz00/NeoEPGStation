@@ -245,7 +245,7 @@ export function WatchHistoryPage(): ReactNode {
                                             channelName={channelNames.get(item.recorded.channelId) ?? `チャンネル ${item.recorded.channelId}`}
                                             deleting={removeHistory.isPending && removeHistory.variables === item.recorded.id}
                                             locating={locateRecorded.isPending && locateRecorded.variables?.recordedId === item.recorded.id}
-                                            onOpen={() => void navigate(`/recorded/detail/${item.recorded.id}`, { state: { fromWatchHistory: true, appBack: '/history' } })}
+                                            onOpen={() => void navigate(`/recorded/detail/${item.recorded.id}`, { state: { appBack: '/history' } })}
                                             onDelete={() => removeHistory.mutate(item.recorded.id)}
                                             onLocate={() => {
                                                 const requestId = ++latestLocateRequest.current;

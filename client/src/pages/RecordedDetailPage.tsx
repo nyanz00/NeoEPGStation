@@ -44,7 +44,7 @@ import { RecordedSelectStreamDialog } from '../components/RecordedSelectStreamDi
 import { api } from '../core/api/queries';
 import { markRecordedAnnictEpisodeWatchedKeepalive } from '../core/api/annictEpisode';
 import { recordedDetailQueryOptions } from '../core/api/recordedDetail';
-import { useAppBack } from '../core/navigation';
+import { appBackLabel, useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
 import { formatBytes } from '../core/formatBytes';
 import { withBasePath } from '../core/path';
@@ -339,7 +339,7 @@ export function RecordedDetailPage(): ReactNode {
     const location = useLocation();
     const navigate = useNavigate();
     const goBack = useAppBack('/recorded');
-    const backTooltip = (location.state as { fromWatchHistory?: boolean } | null)?.fromWatchHistory === true ? '視聴履歴に戻る' : '録画済みに戻る';
+    const backTooltip = appBackLabel(location.state, '/recorded');
     const settings = useSettings();
     const viewerProfile = useViewerProfile();
     const queryClient = useQueryClient();
@@ -547,7 +547,7 @@ export function RecordedDetailPage(): ReactNode {
                 title="録画詳細"
                 leading={
                     <Tooltip title={backTooltip}>
-                        <IconButton onClick={goBack}>
+                        <IconButton aria-label={backTooltip} onClick={goBack}>
                             <ArrowBackOutlined />
                         </IconButton>
                     </Tooltip>
@@ -703,8 +703,8 @@ export function RecordedDetailPage(): ReactNode {
                                     fontWeight: hasDrop ? 700 : 400,
                                 }}
                             >
-                                drop: {drop?.dropCnt ?? 0}, error: {drop?.errorCnt ?? 0}, scrambling: {drop?.scramblingCnt ?? 0}
-                                {totalSize > 0 ? ` ${formatBytes(totalSize)}` : ''}
+                                {drop === undefined ? 'droplog: Nodata' : `drop: ${drop.dropCnt}, error: ${drop.errorCnt}, scrambling: ${drop.scramblingCnt}`}
+                                {files.length > 0 ? ` ${formatBytes(totalSize)}` : ''}
                             </Typography>
                             <Stack direction="row" spacing={1} sx={{ mt: 1.5, flexWrap: 'wrap', rowGap: 1 }}>
                                 {files.length > 0 && <VideoActionButton label="PLAY" icon={<PlayArrowOutlined />} color="primary" files={files} onSelect={play} />}

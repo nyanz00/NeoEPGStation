@@ -42,7 +42,7 @@ import { getContrastRatio } from '@mui/material/styles';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChannelScheduleOption, ChannelType, ManualReserveOption, ReserveListItem, ScheduleChannleItem, ScheduleOption, ScheduleProgramItem } from '../../../api';
 import { type MouseEvent as ReactMouseEvent, type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
+import { createPath, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { LinkifiedProgramText } from '../components/LinkifiedProgramText';
 import { OnAirSelectStreamDialog } from '../components/OnAirSelectStreamDialog';
@@ -1407,7 +1407,13 @@ export function GuidePage(): ReactNode {
                 onRetryReserveStatus={() => void reserveLists.refetch()}
                 onClose={closeSelectedProgram}
             />
-            <OnAirSelectStreamDialog channel={onAirChannel} config={config.data} settings={settings} onClose={() => setOnAirChannel(null)} onWatch={path => void navigate(path)} />
+            <OnAirSelectStreamDialog
+                channel={onAirChannel}
+                config={config.data}
+                settings={settings}
+                onClose={() => setOnAirChannel(null)}
+                onWatch={path => void navigate(path, { state: { appBack: createPath(location) } })}
+            />
         </>
     );
 }

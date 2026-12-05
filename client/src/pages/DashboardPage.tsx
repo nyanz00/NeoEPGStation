@@ -33,7 +33,7 @@ import {
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AddManualEncodeProgramOption, ChannelItem, GetRecordedOption, RecordedId, RecordedItem, ReserveItem, VideoFileId } from '../../../api';
 import { type ReactNode, type UIEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { createPath, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ProgramThumbnail } from '../components/ProgramThumbnail';
 import { RecordedDropInfo } from '../components/RecordedDropInfo';
@@ -569,6 +569,9 @@ export function DashboardPage(): ReactNode {
     const closeReserveRemoval = (): void => {
         if (!removeReserve.isPending) setReserveRemoveTarget(null);
     };
+    const openRecorded = (id: number): void => {
+        void navigate(`/recorded/detail/${id}`, { state: { appBack: createPath(location) } });
+    };
     const openRelatedRecorded = (item: RecordedItem): void => {
         const option = createRecordedRelatedSearchOption(item);
         const params = new URLSearchParams();
@@ -648,7 +651,7 @@ export function DashboardPage(): ReactNode {
                             channel={channelMap.get(item.channelId)}
                             showThumbnail
                             showDrop={false}
-                            onOpen={() => void navigate(`/recorded/detail/${item.id}`)}
+                            onOpen={() => openRecorded(item.id)}
                             onSearch={() => openRelatedRecorded(item)}
                             onEncode={() => setEncodeTarget(item)}
                             onStop={() => requestStop(item, 'recording')}
@@ -677,7 +680,7 @@ export function DashboardPage(): ReactNode {
                             channel={channelMap.get(item.channelId)}
                             showThumbnail
                             showDrop={settings.isShowDropInfoInsteadOfDescription}
-                            onOpen={() => void navigate(`/recorded/detail/${item.id}`)}
+                            onOpen={() => openRecorded(item.id)}
                             onSearch={() => openRelatedRecorded(item)}
                             onEncode={() => setEncodeTarget(item)}
                             onStop={() => requestStop(item, 'recorded')}

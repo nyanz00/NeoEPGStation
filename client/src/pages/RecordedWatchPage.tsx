@@ -30,7 +30,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChannelItem, RecordedItem, Rule, VideoSubtitle } from '../../../api';
 import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { createPath, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppLayout } from '../components/AppLayout';
 import { TwitterPanel } from '../components/TwitterPanel';
 import { api } from '../core/api/queries';
@@ -1627,7 +1627,7 @@ export function RecordedWatchPage(): ReactNode {
                     searchKeyword={relatedSearch?.keyword}
                     records={ruleRecords.data?.records ?? []}
                     currentId={item.id}
-                    onSelect={id => void navigate(`/recorded/detail/${id.toString(10)}`)}
+                    onSelect={id => void navigate(`/recorded/detail/${id.toString(10)}`, { state: { appBack: createPath(location) } })}
                 />
             );
         }

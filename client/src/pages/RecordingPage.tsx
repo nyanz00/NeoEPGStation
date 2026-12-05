@@ -26,7 +26,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChannelItem, RecordedId, RecordedItem } from '../../../api';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { createPath, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ProgramThumbnail } from '../components/ProgramThumbnail';
 import { RecordedItemActions } from '../components/RecordedItemActions';
@@ -170,6 +170,7 @@ function RecordingCard({
 }
 
 export function RecordingPage(): ReactNode {
+    const location = useLocation();
     const settings = useSettings();
     const navigate = useNavigate();
     const [params, setParams] = useSearchParams();
@@ -474,7 +475,7 @@ export function RecordingPage(): ReactNode {
                                     editing={editing}
                                     selected={selected.has(item.id)}
                                     onSelect={() => toggle(item.id)}
-                                    onOpen={() => navigate(`/recorded/detail/${item.id}`)}
+                                    onOpen={() => navigate(`/recorded/detail/${item.id}`, { state: { appBack: createPath(location) } })}
                                     onSearch={() => openRelatedRecorded(item)}
                                     onStop={() => setStopTargets([item])}
                                     onChanged={() => void queryClient.invalidateQueries({ queryKey: ['recording'] })}

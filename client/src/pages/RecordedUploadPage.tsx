@@ -161,10 +161,10 @@ export function RecordedUploadPage(): ReactNode {
                 if (item.subDirectory.trim().length > 0) uploadOption.subDirectory = item.subDirectory.trim();
                 await api.uploadVideo(uploadOption);
             }
-            await queryClient.invalidateQueries({ queryKey: ['recorded'] });
+            await Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
             if (mountedRef.current) {
                 notify('アップロードが完了しました。', 'success');
-                void navigate(`/recorded/detail/${recordedId}`);
+                void navigate(`/recorded/detail/${recordedId}`, { state: { appBack: '/recorded/upload' } });
             }
         } catch (error) {
             if (recordedId !== undefined) await api.deleteRecorded(recordedId).catch(() => undefined);
