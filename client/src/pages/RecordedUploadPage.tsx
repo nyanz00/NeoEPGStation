@@ -2,11 +2,11 @@ import AddOutlined from '@mui/icons-material/AddOutlined';
 import ArrowBackOutlined from '@mui/icons-material/ArrowBackOutlined';
 import DeleteOutlineOutlined from '@mui/icons-material/DeleteOutlineOutlined';
 import UploadOutlined from '@mui/icons-material/UploadOutlined';
-import { Box, Button, Card, CardContent, CircularProgress, FormControl, IconButton, InputLabel, MenuItem, Select, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, CircularProgress, FormControl, IconButton, InputLabel, MenuItem, Select, Stack, TextField, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CreateNewRecordedOption, UploadVideoFileOption, VideoFileType } from '../../../api';
 import { type ChangeEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ChannelSelector } from '../components/ChannelSelector';
 import { DateTextInput, TimeTextInput } from '../components/DateTimeInput';
@@ -45,6 +45,7 @@ export function RecordedUploadPage(): ReactNode {
     const [extended, setExtended] = useState('');
     const [files, setFiles] = useState<UploadFileState[]>([]);
     const [uploading, setUploading] = useState(false);
+    const [unconfirmedCleanupIds, setUnconfirmedCleanupIds] = useState<number[]>([]);
     const mountedRef = useRef(true);
     useEffect(() => {
         mountedRef.current = true;
@@ -161,16 +162,27 @@ export function RecordedUploadPage(): ReactNode {
                 if (item.subDirectory.trim().length > 0) uploadOption.subDirectory = item.subDirectory.trim();
                 await api.uploadVideo(uploadOption);
             }
-            await Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
-            if (mountedRef.current) {
-                notify('アップロードが完了しました。', 'success');
-                void navigate(`/recorded/detail/${recordedId}`, { state: { appBack: '/recorded/upload' } });
-            }
         } catch (error) {
-            if (recordedId !== undefined) await api.deleteRecorded(recordedId).catch(() => undefined);
+            const id = recordedId;
+            if (id !== undefined) {
+                try {
+                    await api.deleteRecorded(id);
+                } catch (cleanupError) {
+                    const alreadyDeleted = cleanupError instanceof Error && cleanupError.message === 'RecordedIdIsNotFound';
+                    if (mountedRef.current && !alreadyDeleted) setUnconfirmedCleanupIds(ids => (ids.includes(id) ? ids : [...ids, id]));
+                }
+            }
             if (mountedRef.current) notify(`アップロードに失敗しました: ${error instanceof Error ? error.message : String(error)}`, 'error');
+            return;
         } finally {
+            if (recordedId !== undefined) {
+                await Promise.allSettled([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
+            }
             if (mountedRef.current) setUploading(false);
+        }
+        if (mountedRef.current) {
+            notify('アップロードが完了しました。', 'success');
+            void navigate(`/recorded/detail/${recordedId}`, { state: { appBack: '/recorded/upload' } });
         }
     };
 
@@ -290,6 +302,19 @@ export function RecordedUploadPage(): ReactNode {
                             )}
                         </CardContent>
                     </Card>
+                    {unconfirmedCleanupIds.map(id => (
+                        <Alert
+                            key={id}
+                            severity="warning"
+                            action={
+                                <Button component={RouterLink} to={`/recorded/detail/${id}`} state={{ appBack: '/recorded/upload' }} color="inherit" size="small">
+                                    録画詳細を開く
+                                </Button>
+                            }
+                        >
+                            録画ID {id} の削除を確認できませんでした。一部のファイルが残っている可能性があります。
+                        </Alert>
+                    ))}
                     <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
                         <Button
                             variant="contained"
