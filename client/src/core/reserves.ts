@@ -84,9 +84,13 @@ export function resolveReserveUserFilter(routeValue: string | null, activeUser: 
 }
 
 export function reserveChangeKind(item: ReserveItem): 'restoreSkip' | 'restoreOverlap' | 'exclude' | 'delete' {
-    if (item.isSkip) return 'restoreSkip';
-    if (item.isOverlap) return 'restoreOverlap';
-    return item.ruleId !== undefined ? 'exclude' : 'delete';
+    return reserveEntryChangeKind(item.isSkip ? 'skip' : item.isOverlap ? 'overlap' : 'normal', item.ruleId);
+}
+
+export function reserveEntryChangeKind(kind: ReserveKind, ruleId: ReserveItem['ruleId']): keyof typeof reserveChangeCopy {
+    if (kind === 'skip') return 'restoreSkip';
+    if (kind === 'overlap') return 'restoreOverlap';
+    return ruleId !== undefined ? 'exclude' : 'delete';
 }
 
 export const reserveChangeCopy = {

@@ -48,6 +48,7 @@ import { LinkifiedProgramText } from '../components/LinkifiedProgramText';
 import { OnAirSelectStreamDialog } from '../components/OnAirSelectStreamDialog';
 import { ProgramDialogTitle, programDialogCloseTop, programDialogTitleBottomPadding } from '../components/ProgramDialogTitle';
 import { ProgramBroadcastDetails } from '../components/ProgramBroadcastDetails';
+import { ReserveChangeButton } from '../components/ReserveChangeButton';
 import { TruncatedNameChip } from '../components/TruncatedNameChip';
 import { UserSelector } from '../components/UserSelector';
 import { api } from '../core/api/queries';
@@ -58,7 +59,16 @@ import { useNotifications } from '../core/notifications/Notifications';
 import { channelTypeLabel, createProgramSearchKeyword, genreNames, normalizeChannelFilter } from '../core/program';
 import { withBasePath } from '../core/path';
 import { createProgramSearchPath } from '../core/search/route';
-import { invalidateReserveQueries, removeReserveByKind, type ReserveKind, reserveKindLabel, reserveSecondaryLabel, reserveSummaryLabel } from '../core/reserves';
+import {
+    invalidateReserveQueries,
+    removeReserveByKind,
+    reserveChangeCopy,
+    reserveEntryChangeKind,
+    type ReserveKind,
+    reserveKindLabel,
+    reserveSecondaryLabel,
+    reserveSummaryLabel,
+} from '../core/reserves';
 import { loadGuideScrollPosition, rememberGuideScrollPosition } from '../core/scrollRestoration';
 import { useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
 import {
@@ -320,7 +330,7 @@ export function GuideProgramDialog({
     channel: ScheduleChannleItem | null;
     reserve?: ProgramReserve;
     reserveStatus: 'pending' | 'error' | 'success';
-    onRetryReserveStatus: () => void;
+    onRetryReserveStatus: () => Promise<unknown>;
     onClose: (programId?: number) => void;
 }): ReactNode {
     const activeUser = useActiveUser();
@@ -377,27 +387,24 @@ export function GuideProgramDialog({
             notify(`${selectedProgram.name}を予約しました`, 'success');
             await finish(selectedProgram.id);
         },
-        onError: error => notify(`予約に失敗しました: ${error.message}`, 'error'),
+        onError: async error => {
+            notify(`予約の結果を確認できませんでした: ${error.message}`, 'error');
+            await onRetryReserveStatus();
+        },
     });
     const remove = useMutation({
-        mutationFn: async () => {
-            if (actionableReserve === undefined || program === null) return null;
-            const selectedProgramId = program.id;
-            const successMessage =
-                actionableReserve.kind === 'skip'
-                    ? '除外から予約に戻しました'
-                    : actionableReserve.kind === 'overlap'
-                      ? '重複状態を解除して予約に戻しました'
-                      : '予約をキャンセルしました';
-            await removeReserveByKind(api, actionableReserve.item.reserveId, actionableReserve.kind);
-            return { id: selectedProgramId, message: successMessage };
+        mutationFn: async ({ entry, programId }: { entry: ProgramReserveEntry; programId: number }) => {
+            await removeReserveByKind(api, entry.item.reserveId, entry.kind);
+            return { id: programId, message: reserveChangeCopy[reserveEntryChangeKind(entry.kind, entry.item.ruleId)].success };
         },
         onSuccess: async result => {
-            if (result === null) return;
             notify(result.message, 'success');
             await finish(result.id);
         },
-        onError: error => notify(`予約の変更に失敗しました: ${error.message}`, 'error'),
+        onError: async error => {
+            notify(`予約の変更結果を確認できませんでした: ${error.message}`, 'error');
+            await onRetryReserveStatus();
+        },
     });
     const openRelatedSearch = (): void => {
         if (program === null) return;
@@ -499,7 +506,7 @@ export function GuideProgramDialog({
                                 <Alert severity={reserveStatus === 'error' ? 'warning' : 'info'} sx={{ width: '100%', py: 0 }}>
                                     {reserveStatus === 'error' ? '予約情報を取得できないため、予約操作を一時的に無効にしています。' : '予約情報を取得しています…'}
                                     {reserveStatus === 'error' && (
-                                        <Button color="inherit" size="small" onClick={onRetryReserveStatus}>
+                                        <Button color="inherit" size="small" onClick={() => void onRetryReserveStatus()}>
                                             再試行
                                         </Button>
                                     )}
@@ -625,17 +632,22 @@ export function GuideProgramDialog({
                                 </Button>
                             ))}
                         {reserveStatusReady && reserve === undefined ? (
-                            <Button variant="contained" startIcon={<EventAvailableOutlined />} disabled={add.isPending || typeof userId !== 'number'} onClick={() => add.mutate()}>
+                            <Button
+                                variant="contained"
+                                startIcon={<EventAvailableOutlined />}
+                                disabled={add.isPending || remove.isPending || typeof userId !== 'number'}
+                                onClick={() => add.mutate()}
+                            >
                                 予約
                             </Button>
                         ) : reserveStatusReady && actionableReserve !== undefined && actionableReserve.kind !== 'conflict' ? (
-                            <Button color="error" disabled={remove.isPending} onClick={() => remove.mutate()}>
-                                {actionableReserve?.kind === 'skip' || actionableReserve?.kind === 'overlap'
-                                    ? '解除'
-                                    : actionableReserve?.item.ruleId === undefined
-                                      ? '削除'
-                                      : '除外'}
-                            </Button>
+                            <ReserveChangeButton
+                                key={`${program.id}-${actionableReserve.item.reserveId}-${actionableReserve.kind}-${actionableReserve.item.ruleId ?? ''}`}
+                                kind={reserveEntryChangeKind(actionableReserve.kind, actionableReserve.item.ruleId)}
+                                programName={program.name}
+                                pending={remove.isPending || add.isPending}
+                                onConfirm={() => remove.mutateAsync({ entry: actionableReserve, programId: program.id })}
+                            />
                         ) : null}
                     </DialogActions>
                 </>
@@ -1404,7 +1416,7 @@ export function GuidePage(): ReactNode {
                 channel={selected?.channel ?? null}
                 reserve={selected === null ? undefined : reserves.get(selected.program.id)}
                 reserveStatus={reserveLists.status}
-                onRetryReserveStatus={() => void reserveLists.refetch()}
+                onRetryReserveStatus={reserveLists.refetch}
                 onClose={closeSelectedProgram}
             />
             <OnAirSelectStreamDialog

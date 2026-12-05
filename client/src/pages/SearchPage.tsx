@@ -966,7 +966,7 @@ export function SearchPage(): ReactNode {
                 channel={selectedProgram === null ? null : (channels.data?.find(channel => channel.id === selectedProgram.channelId) ?? null)}
                 reserve={selectedProgram === null ? undefined : reserves.get(selectedProgram.id)}
                 reserveStatus={reserveLists.status}
-                onRetryReserveStatus={() => void reserveLists.refetch()}
+                onRetryReserveStatus={reserveLists.refetch}
                 onClose={() => setSelectedProgram(null)}
             />
             <ReserveProgramDialog

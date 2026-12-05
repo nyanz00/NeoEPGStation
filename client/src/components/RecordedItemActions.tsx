@@ -25,6 +25,8 @@ import { formatBytes } from '../core/formatBytes';
 import type { ActiveUserId } from '../core/storage/activeUser';
 import { useSettings } from '../core/storage/settings';
 import { useViewerProfile } from '../core/storage/viewerProfile';
+import { deleteRecordedBulkTargets, type RecordedBulkDeleteResult, type RecordedBulkDeleteTarget } from '../core/media/recordedBulkDelete';
+import { RecordedDeleteResult } from './RecordedDeleteResult';
 import { UserSelector } from './UserSelector';
 import { dialogSurfacePaper, programDialogClose, programDialogPaper } from './programDialogStyles';
 
@@ -68,8 +70,10 @@ export function RecordedItemActions({
     const [infoVideoId, setInfoVideoId] = useState<number | null>(null);
     const [selectedUserId, setSelectedUserId] = useState<ActiveUserId>(item.userId ?? null);
     const [deleteIds, setDeleteIds] = useState<Set<number>>(new Set());
+    const [deleteResult, setDeleteResult] = useState<RecordedBulkDeleteResult | null>(null);
     const files = useMemo(() => item.videoFiles ?? [], [item.videoFiles]);
-    const allFilesSelected = files.length > 0 && files.every(file => deleteIds.has(file.id));
+    const retryingFiles = (deleteResult?.fileResults.failed.length ?? 0) > 0;
+    const allFilesSelected = !retryingFiles && files.length > 0 && files.every(file => deleteIds.has(file.id));
     const partialRecordingSelection = item.isRecording && deleteIds.size > 0 && !allFilesSelected;
     const info = useQuery({
         queryKey: ['video-info', infoVideoId],
@@ -102,6 +106,7 @@ export function RecordedItemActions({
 
     const openDeleteDialog = (): void => {
         setDeleteIds(new Set(settings.deleteRecordedDefaultValue ? files.map(file => file.id) : []));
+        setDeleteResult(null);
         setDeleteOpen(true);
     };
 
@@ -127,19 +132,21 @@ export function RecordedItemActions({
         onError: error => notify(`ユーザーを変更できません: ${error.message}`, 'error'),
     });
     const deleteFiles = useMutation({
-        mutationFn: async () => {
-            if (allFilesSelected) {
-                await api.deleteRecorded(item.id, [...deleteIds]);
-                return true;
+        mutationFn: (target: RecordedBulkDeleteTarget) => deleteRecordedBulkTargets([target], api.deleteRecorded, api.deleteVideo),
+        onSuccess: async (result, target) => {
+            const succeeded = result.succeeded.includes(target.item.id);
+            if (succeeded) {
+                setDeleteOpen(false);
+                notify(`${item.name} を削除しました。`, 'success');
+                if (target.deleteRecording) onDeleted?.();
+                else onChanged?.();
+            } else {
+                setDeleteResult(result);
+                if (result.fileResults.failed.length > 0 || result.fileResults.unexecuted.length > 0) {
+                    setDeleteIds(new Set([...result.fileResults.failed, ...result.fileResults.unexecuted].map(entry => entry.videoFileId)));
+                }
+                onChanged?.();
             }
-            for (const id of deleteIds) await api.deleteVideo(id);
-            return false;
-        },
-        onSuccess: async allDeleted => {
-            setDeleteOpen(false);
-            notify(`${item.name} を削除しました。`, 'success');
-            if (allDeleted) onDeleted?.();
-            else onChanged?.();
             await refreshListAndFilters();
         },
         onError: async error => {
@@ -312,6 +319,7 @@ export function RecordedItemActions({
                         ))}
                     </Stack>
                     {partialRecordingSelection && <Typography variant="body2">個別にファイルを削除するには先に録画を停止してください。</Typography>}
+                    {deleteResult !== null && <RecordedDeleteResult result={deleteResult} />}
                 </DialogContent>
                 <DialogActions>
                     <Button color="inherit" variant="outlined" disabled={deleteFiles.isPending} onClick={() => setDeleteOpen(false)}>
@@ -321,7 +329,7 @@ export function RecordedItemActions({
                         color="error"
                         variant="contained"
                         disabled={deleteIds.size === 0 || partialRecordingSelection || deleteFiles.isPending}
-                        onClick={() => deleteFiles.mutate()}
+                        onClick={() => deleteFiles.mutate({ item, deleteRecording: allFilesSelected, videoFileIds: [...deleteIds] })}
                     >
                         削除
                     </Button>

@@ -60,6 +60,7 @@ import { ChannelSelector } from '../components/ChannelSelector';
 import { DateTextInput } from '../components/DateTimeInput';
 import { RecordedDropInfo } from '../components/RecordedDropInfo';
 import { RecordedItemActions } from '../components/RecordedItemActions';
+import { RecordedDeleteResult } from '../components/RecordedDeleteResult';
 import { RecordedBulkEncodeDialog } from '../components/RecordedBulkEncodeDialog';
 import { MulticastIcon } from '../components/icons/MulticastIcon';
 import { UserSelector } from '../components/UserSelector';
@@ -73,6 +74,7 @@ import {
     deleteRecordedBulkTargets,
     getRecordedDeleteFileNames,
     type RecordedBulkDeleteOption,
+    type RecordedBulkDeleteResult,
     type RecordedBulkDeleteTarget,
 } from '../core/media/recordedBulkDelete';
 import { useNotifications } from '../core/notifications/Notifications';
@@ -828,6 +830,7 @@ export function RecordedPage(): ReactNode {
     const [editMode, setEditMode] = useState(false);
     const [selected, setSelected] = useState<Set<number>>(new Set());
     const [deleteRecords, setDeleteRecords] = useState<RecordedItem[] | null>(null);
+    const [deleteResult, setDeleteResult] = useState<RecordedBulkDeleteResult | null>(null);
     const [deleteOption, setDeleteOption] = useState<RecordedBulkDeleteOption>('all');
     const [deleteFileNames, setDeleteFileNames] = useState<string[]>([]);
     const deleteBusy = useRef(false);
@@ -1034,6 +1037,7 @@ export function RecordedPage(): ReactNode {
         };
     }, [recordedListUrlKey, records.data, records.isError, records.isSuccess, requestMatchesRoute]);
     const isRecordedListVisible = visibleRecordedListKey === recordedListUrlKey && requestMatchesRoute && (records.isPending || records.isSuccess || records.isError);
+    useEffect(() => setDeleteResult(null), [recordedListUrlKey]);
     const subDirectories = useQuery({
         queryKey: ['recorded-sub-directories'],
         queryFn: api.getRecordedSubDirectories,
@@ -1084,16 +1088,11 @@ export function RecordedPage(): ReactNode {
         mutationFn: (targets: RecordedBulkDeleteTarget[]) => deleteRecordedBulkTargets(targets, api.deleteRecorded, api.deleteVideo),
         onSuccess: async result => {
             setDeleteRecords(null);
+            setDeleteResult(result.failed.length > 0 ? result : null);
             setSelected(new Set(result.failed.map(entry => entry.item.id)));
             setEditMode(result.failed.length > 0);
             if (result.succeeded.length > 0) notify(`${result.succeeded.length}件の削除処理が完了しました。`, 'success');
-            if (result.failed.length > 0) {
-                const detail = result.failed
-                    .slice(0, 3)
-                    .map(entry => `${entry.item.name}: ${entry.error === 'RecordedFilesChanged' ? '録画ファイルの構成が変わりました。削除対象を確認してください。' : entry.error}`)
-                    .join(' / ');
-                notify(`${result.failed.length}件を削除できませんでした: ${detail}`, 'error');
-            }
+            if (result.failed.length > 0) notify(`${result.failed.length}件の録画で削除に失敗しました。`, 'error');
             await Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
         },
         onError: async error => {
@@ -1327,8 +1326,10 @@ export function RecordedPage(): ReactNode {
                                         disabled={selectedRecords.length === 0}
                                         onClick={() => {
                                             if (deleteBusy.current) return;
-                                            setDeleteOption('all');
-                                            setDeleteFileNames([]);
+                                            if (deleteResult === null) {
+                                                setDeleteOption('all');
+                                                setDeleteFileNames([]);
+                                            }
                                             setDeleteRecords(selectedRecords);
                                         }}
                                     >
@@ -1339,6 +1340,7 @@ export function RecordedPage(): ReactNode {
                             <Tooltip title="編集を終了">
                                 <IconButton
                                     onClick={() => {
+                                        setDeleteResult(null);
                                         setEditMode(false);
                                         setSelected(new Set());
                                     }}
@@ -1373,6 +1375,7 @@ export function RecordedPage(): ReactNode {
                     )
                 }
             />
+            {editMode && <RecordedDeleteResult result={deleteResult} />}
             <Menu
                 anchorEl={mainMenuAnchor}
                 open={mainMenuAnchor !== null}
@@ -1384,6 +1387,7 @@ export function RecordedPage(): ReactNode {
                     onClick={() => {
                         setMainMenuAnchor(null);
                         setEditMode(true);
+                        setDeleteResult(null);
                     }}
                 >
                     <EditOutlined sx={{ mr: 1.5 }} />

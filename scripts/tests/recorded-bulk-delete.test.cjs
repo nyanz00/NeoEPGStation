@@ -45,14 +45,12 @@ test('name counts include actual files, including duplicate labels within one re
 
 test('selecting AMNVQ24 and AMNVQ29 across ten recordings deletes only those ten files', async () => {
     const items = [
-        ...Array.from({ length: 3 }, (_, index) => recorded(index + 1, [
-            file((index + 1) * 10, 'TS', 'ts'),
-            file((index + 1) * 10 + 1, 'AMNVQ24', 'encoded'),
-        ])),
-        ...Array.from({ length: 7 }, (_, index) => recorded(index + 4, [
-            file((index + 4) * 10, 'TS', 'ts'),
-            file((index + 4) * 10 + 1, 'AMNVQ29', 'encoded'),
-        ])),
+        ...Array.from({ length: 3 }, (_, index) =>
+            recorded(index + 1, [file((index + 1) * 10, 'TS', 'ts'), file((index + 1) * 10 + 1, 'AMNVQ24', 'encoded')]),
+        ),
+        ...Array.from({ length: 7 }, (_, index) =>
+            recorded(index + 4, [file((index + 4) * 10, 'TS', 'ts'), file((index + 4) * 10 + 1, 'AMNVQ29', 'encoded')]),
+        ),
     ];
     assert.deepEqual(getRecordedDeleteFileNames(items), [
         { name: 'TS', count: 10 },
@@ -71,9 +69,16 @@ test('selecting AMNVQ24 and AMNVQ29 across ten recordings deletes only those ten
         async id => deletedVideoIds.push(id),
     );
 
-    assert.deepEqual(deletedVideoIds.sort((left, right) => left - right), [11, 21, 31, 41, 51, 61, 71, 81, 91, 101]);
+    assert.deepEqual(
+        deletedVideoIds.sort((left, right) => left - right),
+        [11, 21, 31, 41, 51, 61, 71, 81, 91, 101],
+    );
     assert.deepEqual(deleteRecordedCalls, []);
-    assert.deepEqual(result, { succeeded: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], failed: [] });
+    assert.deepEqual(result.succeeded, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.deepEqual(result.failed, []);
+    assert.equal(result.fileResults.succeeded.length, 10);
+    assert.deepEqual(result.fileResults.failed, []);
+    assert.deepEqual(result.fileResults.unexecuted, []);
 });
 
 test('selected names match exact labels across mixed file types and never delete recordings', async () => {
@@ -89,16 +94,30 @@ test('selected names match exact labels across mixed file types and never delete
         async id => calls.push(['video', id]),
     );
 
-    assert.deepEqual(targets.map(target => [target.item.id, target.deleteRecording, target.videoFileIds]), [
-        [1, false, [11, 12]],
-        [2, false, [21]],
-    ]);
-    assert.deepEqual(calls.sort((left, right) => left[1] - right[1]), [
-        ['video', 11],
-        ['video', 12],
-        ['video', 21],
-    ]);
-    assert.deepEqual(result, { succeeded: [1, 2], failed: [] });
+    assert.deepEqual(
+        targets.map(target => [target.item.id, target.deleteRecording, target.videoFileIds]),
+        [
+            [1, false, [11, 12]],
+            [2, false, [21]],
+        ],
+    );
+    assert.deepEqual(
+        calls.sort((left, right) => left[1] - right[1]),
+        [
+            ['video', 11],
+            ['video', 12],
+            ['video', 21],
+        ],
+    );
+    assert.deepEqual(result.succeeded, [1, 2]);
+    assert.deepEqual(
+        result.fileResults.succeeded.map(file => [file.item.id, file.videoFileId, file.fileName]),
+        [
+            [1, 11, 'same'],
+            [1, 12, 'same'],
+            [2, 21, 'same'],
+        ],
+    );
 });
 
 test('no selected names produce no targets and no API calls', async () => {
@@ -113,7 +132,7 @@ test('no selected names produce no targets and no API calls', async () => {
 
     assert.deepEqual(targets, []);
     assert.deepEqual(calls, []);
-    assert.deepEqual(result, { succeeded: [], failed: [] });
+    assert.deepEqual(result, { succeeded: [], failed: [], fileResults: { succeeded: [], failed: [], unexecuted: [] } });
 });
 
 test('original and encoded options select by type, while all removes every recording including empty ones', async () => {
@@ -122,8 +141,14 @@ test('original and encoded options select by type, while all removes every recor
         recorded(2, undefined),
     ];
 
-    assert.deepEqual(createRecordedBulkDeleteTargets(items, 'original', []).map(target => target.videoFileIds), [[11]]);
-    assert.deepEqual(createRecordedBulkDeleteTargets(items, 'encoded', []).map(target => target.videoFileIds), [[12]]);
+    assert.deepEqual(
+        createRecordedBulkDeleteTargets(items, 'original', []).map(target => target.videoFileIds),
+        [[11]],
+    );
+    assert.deepEqual(
+        createRecordedBulkDeleteTargets(items, 'encoded', []).map(target => target.videoFileIds),
+        [[12]],
+    );
 
     const allTargets = createRecordedBulkDeleteTargets(items, 'all', []);
     const calls = [];
@@ -132,12 +157,20 @@ test('original and encoded options select by type, while all removes every recor
         async (id, expectedIds) => calls.push(['recording', id, expectedIds]),
         async id => calls.push(['video', id]),
     );
-    assert.deepEqual(allTargets.map(target => [target.item.id, target.deleteRecording, target.videoFileIds]), [
-        [1, true, [11, 12]],
-        [2, true, []],
+    assert.deepEqual(
+        allTargets.map(target => [target.item.id, target.deleteRecording, target.videoFileIds]),
+        [
+            [1, true, [11, 12]],
+            [2, true, []],
+        ],
+    );
+    assert.deepEqual(calls, [
+        ['recording', 1, [11, 12]],
+        ['recording', 2, []],
     ]);
-    assert.deepEqual(calls, [['recording', 1, [11, 12]], ['recording', 2, []]]);
-    assert.deepEqual(result, { succeeded: [1, 2], failed: [] });
+    assert.deepEqual(result.succeeded, [1, 2]);
+    assert.equal(result.fileResults.succeeded.length, 0);
+    assert.deepEqual(result.fileResults.failed, []);
 });
 
 test('records without matching files are excluded from non-all operations', () => {
@@ -146,9 +179,13 @@ test('records without matching files are excluded from non-all operations', () =
     assert.deepEqual(createRecordedBulkDeleteTargets(items, 'names', ['missing']), []);
 });
 
-test('per-file failure attempts remaining ids, fails only its record, and allows other records to succeed', async () => {
+test('per-file failure stops that record, reports unexecuted files, and allows other records to succeed', async () => {
     const items = [
-        recorded(1, [file(11, 'selected', 'ts'), file(12, 'selected', 'encoded'), file(13, 'selected', 'ts')]),
+        recorded(1, [
+            file(11, 'selected', 'ts'),
+            { ...file(12, 'selected', 'encoded'), filename: 'episode.mp4' },
+            file(13, 'selected', 'ts'),
+        ]),
         recorded(2, [file(21, 'selected', 'encoded')]),
     ];
     const targets = createRecordedBulkDeleteTargets(items, 'names', ['selected']);
@@ -162,8 +199,49 @@ test('per-file failure attempts remaining ids, fails only its record, and allows
         },
     );
 
-    assert.deepEqual(attempts.filter(id => [11, 12, 13].includes(id)), [11, 12, 13]);
+    assert.deepEqual(
+        attempts.filter(id => [11, 12, 13].includes(id)),
+        [11, 12],
+    );
     assert.ok(attempts.includes(21));
     assert.deepEqual(result.succeeded, [2]);
     assert.deepEqual(result.failed, [{ item: items[0], error: 'file is locked' }]);
+    assert.deepEqual(
+        result.fileResults.succeeded.map(file => file.videoFileId),
+        [11, 21],
+    );
+    assert.deepEqual(
+        result.fileResults.failed.map(file => [file.videoFileId, file.fileName, file.error]),
+        [[12, 'selected（episode.mp4）', 'file is locked']],
+    );
+    assert.deepEqual(
+        result.fileResults.unexecuted.map(file => [file.item.id, file.videoFileId, file.fileName]),
+        [[1, 13, 'selected']],
+    );
+    assert.deepEqual(
+        [result.fileResults.succeeded.length, result.fileResults.failed.length, result.fileResults.unexecuted.length],
+        [2, 1, 1],
+    );
+});
+
+test('all deletes pass confirmed file ids and recording deletion failures are not reported as file failures', async () => {
+    const items = [recorded(1, [file(11, 'one.ts', 'ts')]), recorded(2, [file(21, 'two.ts', 'ts')])];
+    const targets = createRecordedBulkDeleteTargets(items, 'all', []);
+    const calls = [];
+    const result = await deleteRecordedBulkTargets(
+        targets,
+        async (id, expectedIds) => {
+            calls.push([id, expectedIds]);
+            if (id === 1) throw new Error('recording changed');
+        },
+        async () => assert.fail('all must call deleteRecorded'),
+    );
+
+    assert.deepEqual(calls, [
+        [1, [11]],
+        [2, [21]],
+    ]);
+    assert.deepEqual(result.succeeded, [2]);
+    assert.deepEqual(result.failed, [{ item: items[0], error: 'recording changed' }]);
+    assert.deepEqual(result.fileResults, { succeeded: [], failed: [], unexecuted: [] });
 });
