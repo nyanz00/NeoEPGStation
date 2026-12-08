@@ -86,7 +86,7 @@ function splitFields(value: string, count: number): string[] {
     return fields;
 }
 
-function parseAssTime(value: string | undefined): number | null {
+export function parseAssTime(value: string | undefined): number | null {
     const match = value?.trim().match(/^(\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)$/);
     if (match === undefined || match === null) return null;
     const result = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);

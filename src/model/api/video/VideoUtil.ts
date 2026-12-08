@@ -7,6 +7,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as apid from '../../../../api.js';
 import VideoFile from '../../../db/entities/VideoFile.js';
+import { parseAssTime } from '../../../util/AssCommentParser.js';
 import { analyzeMpegTsTime } from '../../../util/MpegTsTimeUtil.js';
 import IVideoFileDB from '../../db/IVideoFileDB.js';
 import IConfigFile from '../../IConfigFile.js';
@@ -324,7 +325,12 @@ export default class VideoUtil implements IVideoUtil {
         };
     }
 
-    public async getSubtitleText(filePath: string, subtitleIndex: number, range?: SubtitleTextRange): Promise<string> {
+    public async getSubtitleText(
+        filePath: string,
+        subtitleIndex: number,
+        range?: SubtitleTextRange,
+        signal?: AbortSignal,
+    ): Promise<string> {
         if (subtitleIndex < 0 || Number.isFinite(subtitleIndex) === false) {
             throw new Error('SubtitleIndexIsInvalid');
         }
@@ -346,7 +352,8 @@ export default class VideoUtil implements IVideoUtil {
             ...(range !== undefined && range.startAt > 0 ? ['-copyts', '-ss', range.startAt.toFixed(3)] : []),
             '-i',
             filePath,
-            ...(range !== undefined ? ['-t', range.duration.toFixed(3)] : []),
+            // With -copyts the output cutoff is on the original recording timeline.
+            ...(range !== undefined ? ['-to', (range.startAt + range.duration).toFixed(3)] : []),
             '-map',
             `0:s:${subtitleIndex.toString(10)}`,
             '-c:s',
@@ -357,15 +364,19 @@ export default class VideoUtil implements IVideoUtil {
         ];
 
         return new Promise<string>((resolve, reject) => {
-            const process = spawn(this.config.ffmpeg, args, { windowsHide: true });
+            const process = spawn(this.config.ffmpeg, args, { windowsHide: true, signal });
             const stdout: Buffer[] = [];
             const stderr: Buffer[] = [];
             process.stdout?.on('data', data => stdout.push(Buffer.from(data)));
             process.stderr?.on('data', data => stderr.push(Buffer.from(data)));
             process.on('error', reject);
-            process.on('exit', code => {
+            process.on('close', (code, termSignal) => {
                 if (code !== 0) {
-                    reject(new Error(`SubtitleReadFailed: ${Buffer.concat(stderr).toString('utf8')}`));
+                    reject(
+                        Object.assign(new Error(`SubtitleReadFailed: ${Buffer.concat(stderr).toString('utf8')}`), {
+                            code: termSignal ?? `FFMPEG_EXIT_${code}`,
+                        }),
+                    );
 
                     return;
                 }
@@ -377,7 +388,18 @@ export default class VideoUtil implements IVideoUtil {
                     return;
                 }
 
-                resolve(subtitleText);
+                // Matroska can seek to an earlier keyframe. Keep overlapping cues, but
+                // discard those that have already ended at the requested position.
+                if (range && range.startAt > 0) {
+                    resolve(
+                        subtitleText.replace(
+                            /^Dialogue:[^,]*,[^,]*,([^,\r\n]+),[^\r\n]*(?:\r?\n|$)/gm,
+                            (line, end: string) => ((parseAssTime(end) ?? Infinity) <= range.startAt ? '' : line),
+                        ),
+                    );
+                } else {
+                    resolve(subtitleText);
+                }
             });
         });
     }

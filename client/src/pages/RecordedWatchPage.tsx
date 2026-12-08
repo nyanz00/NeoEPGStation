@@ -808,6 +808,7 @@ function CommentPanel({
     onScroll,
     onReturnToCurrent,
     subtitleError,
+    commentCountKnown,
 }: {
     comments: JikkyoComment[];
     status: string;
@@ -816,13 +817,14 @@ function CommentPanel({
     onScroll: (list: HTMLDivElement) => void;
     onReturnToCurrent: () => void;
     subtitleError?: { message: string; onRetry: () => void };
+    commentCountKnown: boolean;
 }): ReactNode {
     return (
         <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
             <Stack component="header" direction="row" spacing={1} sx={{ p: 1.5, flexShrink: 0, alignItems: 'center' }}>
                 <ChatBubbleOutlineOutlined />
                 <Typography variant="h6" sx={{ fontWeight: 800 }}>
-                    コメント ({comments.length.toLocaleString('ja-JP')})
+                    {commentCountKnown ? `コメント (${comments.length.toLocaleString('ja-JP')})` : 'コメント'}
                 </Typography>
             </Stack>
             <Box ref={listRef} onScroll={event => onScroll(event.currentTarget)} sx={{ minHeight: 0, flex: 1, overflowY: 'auto', px: 1.5, pb: 1.5 }}>
@@ -846,7 +848,7 @@ function CommentPanel({
                 )}
                 {comments.length === 0 ? (
                     <Typography color="text.secondary" sx={{ py: 5, textAlign: 'center', whiteSpace: 'pre-wrap' }}>
-                        {status}
+                        {subtitleError ? null : status}
                     </Typography>
                 ) : (
                     <Stack spacing={0.85}>
@@ -1141,11 +1143,16 @@ export function RecordedWatchPage(): ReactNode {
     const normalSubtitleTextCached = queryClient.getQueryData(normalSubtitleTextQueryKey) !== undefined;
     const subtitleTextPreview = useQuery({
         queryKey: ['video-subtitle-text-preview', videoFileId, 'normal', selectedSubtitleIndex, subtitlePreviewStartAt],
-        queryFn: () =>
-            api.getVideoSubtitleText(videoFileId, selectedSubtitleIndex!, {
-                startAt: subtitlePreviewStartAt,
-                duration: PLAY_SUBTITLE_PREVIEW_DURATION,
-            }),
+        queryFn: ({ signal }) =>
+            api.getVideoSubtitleText(
+                videoFileId,
+                selectedSubtitleIndex!,
+                {
+                    startAt: subtitlePreviewStartAt,
+                    duration: PLAY_SUBTITLE_PREVIEW_DURATION,
+                },
+                signal,
+            ),
         enabled: normalSubtitleEnabled && !normalSubtitleTextCached,
         retry: false,
         staleTime: Number.POSITIVE_INFINITY,
@@ -1162,11 +1169,16 @@ export function RecordedWatchPage(): ReactNode {
     const danmakuSubtitleTextCached = queryClient.getQueryData(danmakuSubtitleTextQueryKey) !== undefined;
     const danmakuSubtitleTextPreview = useQuery({
         queryKey: ['video-subtitle-text-preview', videoFileId, 'danmaku', selectedDanmakuSubtitleIndex, subtitlePreviewStartAt],
-        queryFn: () =>
-            api.getVideoSubtitleText(videoFileId, selectedDanmakuSubtitleIndex!, {
-                startAt: subtitlePreviewStartAt,
-                duration: PLAY_SUBTITLE_PREVIEW_DURATION,
-            }),
+        queryFn: ({ signal }) =>
+            api.getVideoSubtitleText(
+                videoFileId,
+                selectedDanmakuSubtitleIndex!,
+                {
+                    startAt: subtitlePreviewStartAt,
+                    duration: PLAY_SUBTITLE_PREVIEW_DURATION,
+                },
+                signal,
+            ),
         enabled: danmakuSubtitleEnabled && !danmakuSubtitleTextCached,
         retry: false,
         staleTime: Number.POSITIVE_INFINITY,
@@ -1179,7 +1191,7 @@ export function RecordedWatchPage(): ReactNode {
         // Their numeric subtitleIndex values come from the same file and can
         // otherwise share a cache entry while the two selectors are changing.
         queryKey: normalSubtitleTextQueryKey,
-        queryFn: () => api.getVideoSubtitleText(videoFileId, selectedSubtitleIndex!),
+        queryFn: ({ signal }) => api.getVideoSubtitleText(videoFileId, selectedSubtitleIndex!, undefined, signal),
         // Do not let one track's full-file extraction compete with another
         // track that is still being prepared for initial playback.
         enabled: normalSubtitleEnabled && startupSubtitlePreviewsSettled,
@@ -1187,10 +1199,14 @@ export function RecordedWatchPage(): ReactNode {
     });
     const danmakuSubtitleText = useQuery({
         queryKey: danmakuSubtitleTextQueryKey,
-        queryFn: () => api.getVideoSubtitleText(videoFileId, selectedDanmakuSubtitleIndex!),
+        queryFn: ({ signal }) => api.getVideoSubtitleText(videoFileId, selectedDanmakuSubtitleIndex!, undefined, signal),
         enabled: danmakuSubtitleEnabled && startupSubtitlePreviewsSettled,
         staleTime: Number.POSITIVE_INFINITY,
     });
+    const commentTrackEnabled = subtitleDanmaku ? danmakuSubtitleEnabled : normalSubtitleEnabled && isNicoJkSubtitle(selectedSubtitle);
+    const commentPreview = subtitleDanmaku ? danmakuSubtitleTextPreview : subtitleTextPreview;
+    const commentFullText = subtitleDanmaku ? danmakuSubtitleText : subtitleText;
+    const waitingForCommentText = commentTrackEnabled && commentPreview.data === undefined && commentFullText.data === undefined;
     const prioritySubtitleFullExtractionsSettled =
         (normalSubtitleEnabled || danmakuSubtitleEnabled) &&
         (!normalSubtitleEnabled || subtitleText.isSuccess || subtitleText.isError) &&
@@ -1643,14 +1659,17 @@ export function RecordedWatchPage(): ReactNode {
             ) : (
                 <CommentPanel
                     comments={comments}
-                    status={commentStatus}
+                    commentCountKnown={!waitingForCommentText}
+                    status={
+                        waitingForCommentText ? (commentPreview.isError ? '弾幕字幕の先行取得に失敗しました。全件を取得しています…' : '弾幕字幕を取得しています…') : commentStatus
+                    }
                     listRef={commentList}
                     autoFollow={commentAutoFollow}
                     onScroll={handleCommentScroll}
                     onReturnToCurrent={returnCommentsToCurrent}
                     subtitleError={
-                        danmakuSubtitleEnabled && danmakuSubtitleText.isError
-                            ? { message: '弾幕字幕の全体を取得できませんでした。', onRetry: () => void danmakuSubtitleText.refetch() }
+                        commentTrackEnabled && commentFullText.isError && !commentFullText.isFetching
+                            ? { message: '弾幕字幕の全体を取得できませんでした。', onRetry: () => void commentFullText.refetch() }
                             : undefined
                     }
                 />

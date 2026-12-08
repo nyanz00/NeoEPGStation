@@ -477,10 +477,13 @@ export const api = {
     async getVideoSubtitles(videoFileId: VideoFileId): Promise<VideoSubtitles> {
         return (await apiClient.get<VideoSubtitles>(`/videos/${videoFileId}/subtitles`)).data;
     },
-    async getVideoSubtitleText(videoFileId: VideoFileId, subtitleIndex: number, range?: { startAt: number; duration: number }): Promise<VideoSubtitleText> {
+    async getVideoSubtitleText(videoFileId: VideoFileId, subtitleIndex: number, range?: { startAt: number; duration: number }, signal?: AbortSignal): Promise<VideoSubtitleText> {
         return (
             await apiClient.get<VideoSubtitleText>(`/videos/${videoFileId}/subtitles/${subtitleIndex}/text`, {
                 params: range,
+                signal,
+                // Full extraction runs during playback and can read the entire recording on slow storage.
+                timeout: range === undefined ? 120_000 : 30_000,
             })
         ).data;
     },

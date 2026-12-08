@@ -443,15 +443,32 @@ export default class VideoApiModel implements IVideoApiModel {
         videoFileId: apid.VideoFileId,
         subtitleIndex: number,
         range?: SubtitleTextRange,
+        signal?: AbortSignal,
     ): Promise<apid.VideoSubtitleText> {
-        const filePath = await this.videoUtil.getFullFilePathFromId(videoFileId);
-        if (filePath === null) {
-            throw new Error('VideoFileIsUndefined');
+        const started = Date.now();
+        const context = `video=${videoFileId} track=${subtitleIndex} ${range ? `start=${range.startAt}s duration=${range.duration}s` : 'full'}`;
+        let ffmpegStarted: number | undefined;
+        const timing = (): string =>
+            `elapsedMs=${Date.now() - started} ffmpegMs=${ffmpegStarted === undefined ? 'not-started' : Date.now() - ffmpegStarted}`;
+        this.log.system.info(`subtitle extraction started: ${context}`);
+        try {
+            const filePath = await this.videoUtil.getFullFilePathFromId(videoFileId);
+            if (filePath === null) throw new Error('VideoFileIsUndefined');
+            signal?.throwIfAborted();
+            ffmpegStarted = Date.now();
+            const subtitleText = await this.videoUtil.getSubtitleText(filePath, subtitleIndex, range, signal);
+            const events = subtitleText.match(/^Dialogue:/gim)?.length ?? 0;
+            this.log.system.info(
+                `subtitle extraction completed: ${context} ${timing()} events=${events} bytes=${Buffer.byteLength(subtitleText)}`,
+            );
+            return { subtitleText };
+        } catch (error) {
+            const reason = error instanceof Error ? ((error as NodeJS.ErrnoException).code ?? error.name) : 'unknown';
+            this.log.system.warn(
+                `subtitle extraction ${signal?.aborted ? 'disconnected' : 'failed'}: ${context} ${timing()} reason=${reason}`,
+            );
+            throw error;
         }
-
-        return {
-            subtitleText: await this.videoUtil.getSubtitleText(filePath, subtitleIndex, range),
-        };
     }
 
     public async prepareSubtitle(

@@ -9,15 +9,23 @@ const log4js = require('log4js');
 const ServiceServer = require('../../dist/model/service/ServiceServer').default;
 const container = require('../../dist/model/ModelContainer').default;
 
-test('subtitle preview ranges survive the real OpenAPI middleware', async t => {
+test('subtitle preview ranges and cancellation reach extraction through OpenAPI', { timeout: 20_000 }, async t => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'neo-subtitle-preview-'));
     t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
     const logger = log4js.getLogger('subtitle-preview-test');
     logger.level = 'off';
     const calls = [];
+    const started = Promise.withResolvers();
+    const disconnected = Promise.withResolvers();
     container.bind('IVideoApiModel').toConstantValue({
-        getSubtitleText: async (video, subtitle, range) => {
+        getSubtitleText: async (video, subtitle, range, signal) => {
             calls.push({ video, subtitle, range });
+            if (range?.startAt === 400) {
+                started.resolve();
+                await once(signal, 'abort');
+                disconnected.resolve();
+                signal.throwIfAborted();
+            }
             return { subtitleText: '[Script Info]' };
         },
     });
@@ -68,4 +76,9 @@ test('subtitle preview ranges survive the real OpenAPI middleware', async t => {
         await response.text();
     }
     assert.equal(calls.length, count, 'invalid ranges must not reach extraction');
+    const controller = new AbortController();
+    const aborted = assert.rejects(fetch(url + '?startAt=400&duration=210', { signal: controller.signal }), { name: 'AbortError' });
+    await started.promise;
+    controller.abort();
+    await Promise.all([aborted, disconnected.promise]);
 });
