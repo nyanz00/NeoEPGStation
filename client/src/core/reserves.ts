@@ -62,7 +62,7 @@ export function parseReserveUserFilter(value: string | null): ReserveUserId | un
 }
 
 function preferredReserveUser(activeUser: ActiveUserId, availableUserIds: readonly number[] | undefined): ReserveUserId {
-    if (activeUser === 'master') return 'master';
+    if (activeUser === 'master' || activeUser === null) return 'master';
     if (typeof activeUser === 'number' && (availableUserIds === undefined || availableUserIds.includes(activeUser))) return activeUser;
     return availableUserIds?.[0] ?? 'master';
 }

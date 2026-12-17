@@ -1,7 +1,10 @@
-import { Box, Button, Card, FormControl, MenuItem, Popover, Select, Stack, Tab, Tabs, Tooltip, Typography } from '@mui/material';
+import ArrowBackOutlined from '@mui/icons-material/ArrowBackOutlined';
+import { Box, Button, Card, FormControl, IconButton, MenuItem, Popover, Select, Stack, Tab, Tabs, Tooltip, Typography } from '@mui/material';
 import { type MouseEvent, type ReactNode, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ThemedColorPicker } from '../components/ThemedColorPicker';
+import { appBackLabel, useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
 import {
     cloneGuideColorSettings,
@@ -222,6 +225,9 @@ function ColorPicker({ value, label, onChange }: { value: string; label: string;
 }
 
 export function GuideSizeSettingPage(): ReactNode {
+    const location = useLocation();
+    const goBack = useAppBack('/guide');
+    const backTooltip = appBackLabel(location.state, '/guide');
     const { notify } = useNotifications();
     const [activeTab, setActiveTab] = useState<GuideSettingTab>('size');
     const [value, setValue] = useState<GuideSizeSettings>(() => loadGuideSizeSettings());
@@ -258,7 +264,16 @@ export function GuideSizeSettingPage(): ReactNode {
 
     return (
         <>
-            <PageHeader title="番組表設定" />
+            <PageHeader
+                title="番組表設定"
+                leading={
+                    <Tooltip title={backTooltip}>
+                        <IconButton aria-label={backTooltip} onClick={goBack}>
+                            <ArrowBackOutlined />
+                        </IconButton>
+                    </Tooltip>
+                }
+            />
             <Box sx={{ p: 2 }}>
                 <Card variant="outlined" sx={{ maxWidth: 1000, mx: 'auto', mb: 2 }}>
                     <Tabs value={activeTab} onChange={(_event, next: GuideSettingTab) => setActiveTab(next)} variant="fullWidth" aria-label="番組表表示設定">

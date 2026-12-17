@@ -56,6 +56,7 @@ import {
     programProgressPercent,
 } from '../core/program';
 import { useActiveUser } from '../core/storage/activeUser';
+import { usePlayerPanelOpen } from '../core/storage/playerPanel';
 import { useSettings, type WatchDanmakuFrameRateLimit, type WebKitPlaybackMode } from '../core/storage/settings';
 import { useViewerProfile } from '../core/storage/viewerProfile';
 import { GuideProgramDialog, reserveIndex } from './GuidePage';
@@ -751,8 +752,8 @@ export function OnAirWatchPage(): ReactNode {
     const viewerProfile = useViewerProfile();
     const { toggleDrawer } = useAppLayout();
     const [playerKey, setPlayerKey] = useState(0);
-    const [panelOpen, setPanelOpen] = useState(true);
-    const [panelMounted, setPanelMounted] = useState(true);
+    const [panelOpen, setPanelOpen] = usePlayerPanelOpen('onair');
+    const [panelMounted, setPanelMounted] = useState(panelOpen);
     const [panelTab, setPanelTab] = useState<PanelTab>('program');
     const [overlayVisible, setOverlayVisible] = useState(true);
     const [reserveDialogOpen, setReserveDialogOpen] = useState(false);

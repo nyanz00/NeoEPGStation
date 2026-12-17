@@ -40,6 +40,7 @@ import { PageHeader } from '../components/PageHeader';
 import { PageSubHeader } from '../components/PageSubHeader';
 import { UserSelector } from '../components/UserSelector';
 import { VueCompatiblePagination } from '../components/VueCompatiblePagination';
+import { parseListPage } from '../core/pagination/extendedPagination';
 import { api } from '../core/api/queries';
 import { reconcileSelection } from '../core/selection';
 import { useNotifications } from '../core/notifications/Notifications';
@@ -169,7 +170,7 @@ export function RulesPage(): ReactNode {
     const navigate = useNavigate();
     const location = useLocation();
     const [params, setParams] = useSearchParams();
-    const page = Math.max(1, Number(params.get('page')) || 1);
+    const page = parseListPage(params.get('page'));
     const [keywordInput, setKeywordInput] = useState(params.get('keyword') ?? '');
     const keyword = params.get('keyword') ?? '';
     const hasReserve = params.get('hasReserve') === 'true';

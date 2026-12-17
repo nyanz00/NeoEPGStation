@@ -1383,7 +1383,7 @@ export function GuidePage(): ReactNode {
                 <MenuItem
                     onClick={() => {
                         setMenuAnchor(null);
-                        void navigate('/guide/setting');
+                        void navigate('/guide/setting', { state: { appBack: createPath(location) } });
                     }}
                 >
                     <ListItemIcon>

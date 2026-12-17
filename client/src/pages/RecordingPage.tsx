@@ -33,6 +33,7 @@ import { RecordedItemActions } from '../components/RecordedItemActions';
 import { RecordingStopDialog } from '../components/RecordingStopDialog';
 import { programDialogPaper } from '../components/programDialogStyles';
 import { VueCompatiblePagination } from '../components/VueCompatiblePagination';
+import { parseListPage } from '../core/pagination/extendedPagination';
 import { recordingListQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
 import { createRecordedRelatedSearchOption } from '../core/media/recorded';
@@ -174,7 +175,7 @@ export function RecordingPage(): ReactNode {
     const settings = useSettings();
     const navigate = useNavigate();
     const [params, setParams] = useSearchParams();
-    const page = Math.max(1, Number(params.get('page')) || 1);
+    const page = parseListPage(params.get('page'));
     const requestedUserId = params.get('userId');
     const userId = requestedUserId === null || requestedUserId === 'master' ? undefined : Number(requestedUserId);
     const scopedUserId = userId !== undefined && Number.isSafeInteger(userId) && userId > 0 ? userId : undefined;
@@ -440,13 +441,16 @@ export function RecordingPage(): ReactNode {
                 }
             />
             <Box sx={{ width: 'min(1050px, 100%)', mx: 'auto', p: { xs: 1.5, md: 3 } }}>
+                {recording.isError && (
+                    <Alert severity={recording.data === undefined ? 'error' : 'warning'} action={<Button onClick={() => void recording.refetch()}>再試行</Button>}>
+                        {recording.data === undefined ? '録画中情報を取得できませんでした。' : '録画中情報を更新できなかったため、取得済みの一覧を表示しています。'}
+                    </Alert>
+                )}
                 {recording.isPending ? (
                     <Box sx={{ minHeight: 300, display: 'grid', placeItems: 'center' }}>
                         <CircularProgress />
                     </Box>
-                ) : recording.isError ? (
-                    <Typography color="error">録画中情報を取得できませんでした</Typography>
-                ) : recording.data.records.length === 0 ? (
+                ) : recording.data === undefined ? null : recording.data.records.length === 0 ? (
                     <Typography color="text.secondary" sx={{ py: 7, textAlign: 'center' }}>
                         録画中の番組はありません
                     </Typography>

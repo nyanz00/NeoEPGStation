@@ -6,6 +6,7 @@ import MoreVertOutlined from '@mui/icons-material/MoreVertOutlined';
 import MovieOutlined from '@mui/icons-material/MovieOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import {
+    Alert,
     Box,
     Button,
     Card,
@@ -50,6 +51,7 @@ import { useNotifications } from '../core/notifications/Notifications';
 import { formatProgramDate, formatProgramTime, programDuration } from '../core/program';
 import { invalidateReserveQueries, removeReserveByItem } from '../core/reserves';
 import { useActiveUser } from '../core/storage/activeUser';
+import { parseListPage } from '../core/pagination/extendedPagination';
 import { useManualEncodeSettings } from '../core/storage/useManualEncodeSettings';
 import { useSettings } from '../core/storage/settings';
 
@@ -274,20 +276,17 @@ function DashboardColumn({ title, displayed, total, children, morePath, badge, e
                 spacing={1}
                 sx={{ p: 1.5, minHeight: 0, flex: 1, overflowY: 'visible', WebkitOverflowScrolling: 'touch', [dashboardDesktopMedia]: { overflowY: 'auto' } }}
             >
-                {loading ? (
+                {loading && (
                     <Box sx={{ minHeight: 160, display: 'grid', placeItems: 'center' }}>
                         <CircularProgress size={28} />
                     </Box>
-                ) : error !== null && error !== undefined ? (
-                    <Stack spacing={1} sx={{ py: 3, alignItems: 'center', textAlign: 'center' }}>
-                        <Typography color="error">
-                            {title}の取得に失敗しました: {error.message}
-                        </Typography>
-                        <Button onClick={onRetry}>再試行</Button>
-                    </Stack>
-                ) : (
-                    children
                 )}
+                {error && (
+                    <Alert severity={displayed === undefined ? 'error' : 'warning'} action={<Button onClick={onRetry}>再試行</Button>}>
+                        {displayed === undefined ? `${title}の取得に失敗しました: ${error.message}` : `${title}の更新に失敗したため、取得済みの一覧を表示しています。`}
+                    </Alert>
+                )}
+                {displayed !== undefined && children}
             </Stack>
             {hasMore && (
                 <Button fullWidth onClick={() => void navigate(morePath)} sx={{ borderRadius: 0, flex: '0 0 auto' }}>
@@ -358,7 +357,6 @@ function RecordedEncodeDialog({
             onClose={close}
             fullWidth
             maxWidth="sm"
-            disableScrollLock
             aria-labelledby="dashboard-encode-program-title"
             slotProps={{
                 paper: {
@@ -466,7 +464,7 @@ export function DashboardPage(): ReactNode {
         enabled: settings.isShowVersionUpdateNotification,
     });
     const userId = typeof activeUser === 'number' ? activeUser : undefined;
-    const page = parseInteger(searchParams.get('page'), 1) ?? 1;
+    const page = parseListPage(searchParams.get('page'));
     const recordedOption = useMemo<GetRecordedOption>(
         () => ({
             isHalfWidth: settings.isHalfWidthDisplayed,
@@ -790,14 +788,7 @@ export function DashboardPage(): ReactNode {
                 onClose={() => setReserveDetailTarget(null)}
             />
 
-            <Dialog
-                open={reserveRemoveTarget !== null}
-                onClose={closeReserveRemoval}
-                disableScrollLock
-                fullWidth
-                maxWidth="xs"
-                slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}
-            >
+            <Dialog open={reserveRemoveTarget !== null} onClose={closeReserveRemoval} fullWidth maxWidth="xs" slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}>
                 <DialogTitle>{reserveRemoveTarget?.isSkip ? '除外から予約に戻す' : reserveRemoveTarget?.isOverlap ? '重複状態を解除' : '予約をキャンセル'}</DialogTitle>
                 <DialogContent>
                     <Typography>{reserveRemoveTarget?.name}</Typography>

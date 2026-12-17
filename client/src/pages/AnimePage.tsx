@@ -41,6 +41,7 @@ import { useLocation, useNavigate, useNavigationType, useParams, useSearchParams
 import { PageHeader } from '../components/PageHeader';
 import { readableLinkColor } from '../components/LinkifiedProgramText';
 import { PageSubHeader } from '../components/PageSubHeader';
+import { TruncatedNameChip } from '../components/TruncatedNameChip';
 import { type BulkRuleSaveResult, type BulkRuleTarget, RuleEditorDialog } from '../components/RuleEditorDialog';
 import { workStartDateValue } from '../core/animeReleaseSort';
 import { animeProgramWeekMask, animeStationKey, annictLocalChannelIds, buildAnimeSearchOption, buildBulkAnimeSearchOption } from '../core/animeRules';
@@ -52,6 +53,7 @@ import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
 import { rememberAppScrollPosition } from '../core/scrollRestoration';
 import { createProgramSearchPath } from '../core/search/route';
+import { useActiveUser } from '../core/storage/activeUser';
 import { clearAnimeReturnPosition, type AnimeSortOrder, loadAnimeReturnPosition, loadAnimeSortOrder, saveAnimeReturnPosition, saveAnimeSortOrder } from '../core/storage/anime';
 import { useSettings } from '../core/storage/settings';
 import { useViewerProfile } from '../core/storage/viewerProfile';
@@ -501,6 +503,8 @@ export function AnimePage(): ReactNode {
         refetchIntervalInBackground: false,
     });
     const viewerStatusIds = useMemo(() => works.data?.works.map(work => work.annictId) ?? [], [works.data?.works]);
+    const activeUser = useActiveUser();
+    const reservationUsers = useQuery({ queryKey: ['users'], queryFn: api.getUsers, enabled: status.data?.configured === true });
     const linkedRules = useQuery({
         queryKey: ['rules', 'anime-badges'],
         queryFn: async () => {
@@ -511,11 +515,19 @@ export function AnimePage(): ReactNode {
                 const page = await api.getRules({ type: 'normal', offset, limit });
                 rules.push(...page.rules);
             }
-            return rules.flatMap(rule => (rule.annictId === undefined ? [] : [rule.annictId]));
+            return rules.flatMap(rule => (rule.annictId === undefined ? [] : [{ annictId: rule.annictId, userId: rule.userId }]));
         },
         enabled: status.data?.configured === true,
     });
-    const reservedWorkIds = useMemo(() => new Set(linkedRules.data ?? []), [linkedRules.data]);
+    const ownersByWork = useMemo(() => {
+        const owners = new Map<number, Set<number | undefined>>();
+        for (const { annictId, userId } of linkedRules.data ?? []) {
+            const ids = owners.get(annictId) ?? new Set<number | undefined>();
+            ids.add(userId);
+            owners.set(annictId, ids);
+        }
+        return owners;
+    }, [linkedRules.data]);
     const viewerStatuses = useQuery({
         queryKey: ['annict', 'viewer-statuses', viewerProfile.profileId, viewerProfile.sessionToken, viewerStatusIds.join(',')],
         queryFn: () => api.getAnnictViewerStatuses(viewerStatusIds),
@@ -1023,6 +1035,11 @@ export function AnimePage(): ReactNode {
                                 ルール情報を取得できないため、予約済みバッジを更新できませんでした。
                             </Alert>
                         )}
+                        {reservationUsers.isError && ownersByWork.size > 0 && (
+                            <Alert severity="warning" action={<Button onClick={() => void reservationUsers.refetch()}>再試行</Button>}>
+                                予約ユーザー名を取得できませんでした。
+                            </Alert>
+                        )}
                         {animeListWaiting || revealedAnimeList.signature !== animeListSignature ? (
                             <Loading />
                         ) : works.error !== null && works.data === undefined ? (
@@ -1035,6 +1052,7 @@ export function AnimePage(): ReactNode {
                             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 1.5 }}>
                                 {visibleWorks.map(work => {
                                     const selected = selectedWorkIds.has(work.annictId);
+                                    const owners = ownersByWork.get(work.annictId);
                                     return (
                                         <Card
                                             variant="outlined"
@@ -1050,6 +1068,7 @@ export function AnimePage(): ReactNode {
                                             }}
                                         >
                                             <CardActionArea
+                                                component="div"
                                                 onClick={event => {
                                                     if (selectionMode) {
                                                         toggleWorkSelection(work.annictId);
@@ -1086,7 +1105,7 @@ export function AnimePage(): ReactNode {
                                                         touchAction: 'manipulation',
                                                     }),
                                                 }}
-                                                role={selectionMode ? 'checkbox' : undefined}
+                                                role={selectionMode ? 'checkbox' : 'button'}
                                                 aria-checked={selectionMode ? selected : undefined}
                                             >
                                                 <AnimeWorkImage
@@ -1111,10 +1130,24 @@ export function AnimePage(): ReactNode {
                                                     <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
                                                         {work.title}
                                                     </Typography>
-                                                    <Stack direction="row" spacing={0.75} sx={{ mt: 1 }}>
+                                                    <Stack direction="row" spacing={0.75} useFlexGap sx={{ mt: 1, flexWrap: 'wrap' }}>
                                                         {work.media && <Chip size="small" label={work.media} />}
                                                         {work.watchersCount !== undefined && <Chip size="small" variant="outlined" label={`${work.watchersCount}人`} />}
-                                                        {reservedWorkIds.has(work.annictId) && <Chip size="small" color="primary" label="予約済み" />}
+                                                        {typeof activeUser === 'number' && owners?.has(activeUser) && <Chip size="small" color="primary" label="予約済み" />}
+                                                        {owners &&
+                                                            Array.from(owners, userId => {
+                                                                if (userId === activeUser) return null;
+                                                                const name = reservationUsers.data?.users.find(user => user.id === userId)?.name;
+                                                                return (
+                                                                    <TruncatedNameChip
+                                                                        key={userId ?? 'unassigned'}
+                                                                        size="small"
+                                                                        variant="outlined"
+                                                                        name={name ?? (userId === undefined ? 'ユーザー未指定' : `ユーザーID: ${userId}`)}
+                                                                        suffix="予約済み"
+                                                                    />
+                                                                );
+                                                            })}
                                                     </Stack>
                                                 </CardContent>
                                             </CardActionArea>

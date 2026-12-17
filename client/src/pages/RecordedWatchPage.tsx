@@ -60,21 +60,13 @@ import { getRecordedCommentPolicy } from '../core/player/recordedCommentPolicy';
 import { formatProgramDate, formatProgramTime, programDuration, programGenrePathLabels } from '../core/program';
 import { useActiveUser } from '../core/storage/activeUser';
 import { useSettings, type WatchDanmakuFrameRateLimit, type WebKitPlaybackMode } from '../core/storage/settings';
+import { usePlayerPanelOpen } from '../core/storage/playerPanel';
 import { useViewerProfile } from '../core/storage/viewerProfile';
 
 type PanelTab = 'program' | 'rules' | 'comments' | 'twitter';
 
-const RECORDED_PLAYER_PANEL_OPEN_STORAGE_KEY = 'neoepgstation-recorded-player-panel-open';
 const PLAY_SUBTITLE_PREVIEW_LOOK_BEHIND = 30;
 const PLAY_SUBTITLE_PREVIEW_DURATION = 3 * 60 + PLAY_SUBTITLE_PREVIEW_LOOK_BEHIND;
-
-function loadRecordedPlayerPanelOpen(): boolean {
-    try {
-        return localStorage.getItem(RECORDED_PLAYER_PANEL_OPEN_STORAGE_KEY) !== 'false';
-    } catch {
-        return true;
-    }
-}
 
 interface PlayerSource {
     src: string;
@@ -995,7 +987,7 @@ export function RecordedWatchPage(): ReactNode {
     const streamSubtitleFileKey = params.get('subtitleFileKey') ?? undefined;
     const validIds = Number.isSafeInteger(videoFileId) && videoFileId >= 0 && Number.isSafeInteger(recordedId) && recordedId >= 0;
     const valid = validIds && (!streaming || (Number.isSafeInteger(mode) && mode >= 0 && quality.length > 0));
-    const [panelOpen, setPanelOpen] = useState(loadRecordedPlayerPanelOpen);
+    const [panelOpen, setPanelOpen] = usePlayerPanelOpen('recorded');
     const [panelMounted, setPanelMounted] = useState(panelOpen);
     const [panelTab, setPanelTab] = useState<PanelTab>('program');
     const [overlayVisible, setOverlayVisible] = useState(true);
@@ -1006,14 +998,6 @@ export function RecordedWatchPage(): ReactNode {
     const [preparingSubtitleIndex, setPreparingSubtitleIndex] = useState<number | 'none' | null>(null);
     const [resumePosition, setResumePosition] = useState<number | null>(null);
     const [resumePlaying, setResumePlaying] = useState(true);
-
-    useEffect(() => {
-        try {
-            localStorage.setItem(RECORDED_PLAYER_PANEL_OPEN_STORAGE_KEY, panelOpen.toString());
-        } catch {
-            // Playback remains available even when browser storage is unavailable.
-        }
-    }, [panelOpen]);
 
     useEffect(() => {
         if (panelOpen) {

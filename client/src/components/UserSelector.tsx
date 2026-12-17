@@ -23,7 +23,7 @@ export function UserSelector({ value, onChange, includeMaster = true, label = 'ã
         if (value !== null || users.data === undefined) {
             return;
         }
-        if (includeMaster && activeUser === 'master') {
+        if (includeMaster && (activeUser === 'master' || activeUser === null)) {
             onChange('master', 'initialization');
             return;
         }

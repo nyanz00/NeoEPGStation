@@ -41,6 +41,7 @@ import { ReserveProgramDialog } from '../components/ReserveProgramDialog';
 import { TruncatedNameChip } from '../components/TruncatedNameChip';
 import { UserSelector } from '../components/UserSelector';
 import { VueCompatiblePagination } from '../components/VueCompatiblePagination';
+import { parseListPage } from '../core/pagination/extendedPagination';
 import { programDialogPaper } from '../components/programDialogStyles';
 import { reserveCountQueryOptions, reserveListQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
@@ -186,9 +187,9 @@ export function ReservesPage(): ReactNode {
     const [params, setParams] = useSearchParams();
     const navigate = useNavigate();
     const type = normalizeType(params.get('type'));
-    const page = Math.max(1, Number(params.get('page')) || 1);
+    const page = parseListPage(params.get('page'));
     const users = useQuery({ queryKey: ['users'], queryFn: api.getUsers });
-    const currentUserId = activeUser ?? users.data?.users[0]?.id;
+    const currentUserId = activeUser ?? 'master';
     const resolvedUser = resolveReserveUserFilter(
         params.get('userId'),
         activeUser,

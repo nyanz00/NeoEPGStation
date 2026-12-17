@@ -65,6 +65,8 @@ import { RecordedBulkEncodeDialog } from '../components/RecordedBulkEncodeDialog
 import { MulticastIcon } from '../components/icons/MulticastIcon';
 import { UserSelector } from '../components/UserSelector';
 import { VueCompatiblePagination } from '../components/VueCompatiblePagination';
+import { parseListPage } from '../core/pagination/extendedPagination';
+import { formatBytes } from '../core/formatBytes';
 import { programDialogClose, programDialogFields, programDialogPaper } from '../components/programDialogStyles';
 import { api } from '../core/api/queries';
 import { createRecordedRelatedSearchOption } from '../core/media/recorded';
@@ -129,17 +131,6 @@ function formatElapsedTime(totalSeconds: number): string {
     const minutes = Math.floor((totalSeconds % 3600) / 60);
     const seconds = totalSeconds % 60;
     return [hours, minutes, seconds].map(value => String(value).padStart(2, '0')).join(':');
-}
-
-function formatFileSize(size: number): string {
-    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-    let unitIndex = 0;
-    let value = Math.max(0, size);
-    while (value >= 1000 && unitIndex < units.length - 1) {
-        value /= 1024;
-        unitIndex++;
-    }
-    return `${value.toFixed(1)}${units[unitIndex]}`;
 }
 
 interface RecordedReturnPosition {
@@ -801,7 +792,7 @@ export function RecordedPage(): ReactNode {
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const mobile = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'));
-    const initialPage = Number(searchParams.get('page'));
+    const routePage = parseListPage(searchParams.get('page'));
     const initialUserId = searchParams.get('userId');
     const initialFocus = Number(searchParams.get('focus'));
     const currentListUrl = `${location.pathname}${location.search}`;
@@ -812,7 +803,7 @@ export function RecordedPage(): ReactNode {
     const [userId, setUserId] = useState<ActiveUserId>(
         initialUserId === 'master' ? 'master' : Number.isSafeInteger(Number(initialUserId)) && Number(initialUserId) > 0 ? Number(initialUserId) : null,
     );
-    const [page, setPage] = useState(Number.isSafeInteger(initialPage) && initialPage > 0 ? initialPage : 1);
+    const [page, setPage] = useState(routePage);
     const [focusedRecordedId, setFocusedRecordedId] = useState<number | null>(
         Number.isSafeInteger(initialFocus) && initialFocus > 0 ? initialFocus : (savedReturnPosition?.recordedId ?? null),
     );
@@ -881,8 +872,7 @@ export function RecordedPage(): ReactNode {
     // the address bar (for example page 24 becoming page 4 after Back).
     useEffect(() => {
         const params = new URLSearchParams(location.search);
-        const nextPageValue = Number(params.get('page'));
-        const nextPage = Number.isSafeInteger(nextPageValue) && nextPageValue > 0 ? nextPageValue : 1;
+        const nextPage = parseListPage(params.get('page'));
         const nextUserIdValue = params.get('userId');
         const nextUserId: ActiveUserId =
             nextUserIdValue === 'master' ? 'master' : Number.isSafeInteger(Number(nextUserIdValue)) && Number(nextUserIdValue) > 0 ? Number(nextUserIdValue) : null;
@@ -987,8 +977,6 @@ export function RecordedPage(): ReactNode {
         return options;
     }, [ruleKeywords.data, selectedRule.data]);
     const requestOption = createRecordedRequestOption(filters, page, userId, settings);
-    const routePageValue = Number(searchParams.get('page'));
-    const routePage = Number.isSafeInteger(routePageValue) && routePageValue > 0 ? routePageValue : 1;
     const routeUserIdValue = searchParams.get('userId');
     const routeUserId: ActiveUserId =
         routeUserIdValue === 'master' ? 'master' : Number.isSafeInteger(Number(routeUserIdValue)) && Number(routeUserIdValue) > 0 ? Number(routeUserIdValue) : null;
@@ -1266,7 +1254,7 @@ export function RecordedPage(): ReactNode {
     return (
         <>
             <PageHeader
-                title={editMode ? `${selectedRecords.length} 件選択 (${formatFileSize(selectedSize)})` : '録画済み'}
+                title={editMode ? `${selectedRecords.length} 件選択 (${formatBytes(selectedSize)})` : '録画済み'}
                 actions={
                     editMode ? (
                         <Stack direction="row" spacing={0.5}>
@@ -1425,15 +1413,18 @@ export function RecordedPage(): ReactNode {
                     },
                 }}
             >
+                {records.isError && (
+                    <Alert severity={records.data === undefined ? 'error' : 'warning'} action={<Button onClick={() => void records.refetch()}>再試行</Button>}>
+                        {records.data === undefined
+                            ? `録画済み情報を取得できません: ${records.error.message}`
+                            : '録画済み情報を更新できなかったため、取得済みの一覧を表示しています。'}
+                    </Alert>
+                )}
                 {records.isPending ? (
                     <Box sx={{ py: 8, textAlign: 'center' }}>
                         <CircularProgress />
                     </Box>
-                ) : records.error !== null ? (
-                    <Typography color="error" sx={{ p: 2 }}>
-                        録画済み情報を取得できません: {records.error.message}
-                    </Typography>
-                ) : records.data.records.length === 0 ? (
+                ) : records.data === undefined ? null : records.data.records.length === 0 ? (
                     <Typography color="text.secondary" sx={{ py: 8, textAlign: 'center' }}>
                         録画済み番組はありません。
                     </Typography>

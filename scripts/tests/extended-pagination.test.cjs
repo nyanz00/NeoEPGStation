@@ -14,7 +14,14 @@ const loaded = new Module(helperPath, module);
 loaded.filename = helperPath;
 loaded.paths = Module._nodeModulePaths(path.dirname(helperPath));
 loaded._compile(compiled, helperPath);
-const { mobileExtendedPages, parsePageJump } = loaded.exports;
+const { mobileExtendedPages, parsePageJump, parseListPage } = loaded.exports;
+
+test('list URLs accept only positive integer pages', () => {
+    for (const value of [null, '', '0', '-1', '1.5', '1e3', 'abc', '9007199254740992']) {
+        assert.equal(parseListPage(value), 1);
+    }
+    assert.equal(parseListPage('3'), 3);
+});
 
 test('mobile extended pagination fits upstream odd element counts and slides at both ends', () => {
     assert.deepEqual(mobileExtendedPages(100, 1, 393, 42), [1, 2, 3, 4, 5, 6, 7]);

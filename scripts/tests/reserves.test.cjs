@@ -51,6 +51,8 @@ const manualReserve = loadTypeScriptModule('client/src/core/storage/manualReserv
 });
 
 test('reservation user follows URL history and repairs deleted users', () => {
+    assert.deepEqual(reserves.resolveReserveUserFilter(null, null, [1, 2]), { userId: 'master', replaceRoute: false });
+    assert.deepEqual(reserves.resolveReserveUserFilter('2', null, [1, 2]), { userId: 2, replaceRoute: false });
     assert.deepEqual(reserves.resolveReserveUserFilter(null, 1, [1, 2]), { userId: 1, replaceRoute: false });
     assert.deepEqual(reserves.resolveReserveUserFilter('2', 1, [1, 2]), { userId: 2, replaceRoute: false });
     assert.deepEqual(reserves.resolveReserveUserFilter(null, 1, [1, 2]), { userId: 1, replaceRoute: false });

@@ -1,6 +1,7 @@
 import { Typography } from '@mui/material';
 import type { DropLogFile, VideoFile } from '../../../api';
-import { formatRecordedVideoFileSize, hasRecordedDropError, sumRecordedVideoFileSize } from './recordedDropInfoHelpers.mjs';
+import { formatBytes } from '../core/formatBytes';
+import { hasRecordedDropError, sumRecordedVideoFileSize } from './recordedDropInfoHelpers.mjs';
 import type { SxProps, Theme } from '@mui/material/styles';
 import type { ReactNode } from 'react';
 
@@ -32,7 +33,7 @@ export function RecordedDropInfo({
             sx={sx}
         >
             {dropInfo !== undefined
-                ? `drop: ${dropInfo.dropCnt}, error: ${dropInfo.errorCnt}, scrambling: ${dropInfo.scramblingCnt}, size: ${formatRecordedVideoFileSize(sumRecordedVideoFileSize(videoFiles))}`
+                ? `drop: ${dropInfo.dropCnt}, error: ${dropInfo.errorCnt}, scrambling: ${dropInfo.scramblingCnt}, size: ${formatBytes(sumRecordedVideoFileSize(videoFiles))}`
                 : (description ?? '\u00a0')}
         </Typography>
     );
