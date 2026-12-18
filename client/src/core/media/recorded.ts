@@ -1,33 +1,15 @@
 import type { Config, RecordedItem, VideoFile } from '../../../../api';
 import { withBasePath } from '../path';
+import { createProgramSearchKeyword } from '../program';
 import type { AppSettings } from '../storage/settings';
+import { buildURLScheme, getPlatformURLScheme, isAppleMobileDevice } from './urlScheme';
 
 type URLSchemeKind = 'video' | 'download';
 
-function isIPadOS(): boolean {
-    return /iPad|Macintosh/i.test(navigator.userAgent) && 'ontouchend' in document;
-}
-
-function platformScheme(config: Config, kind: URLSchemeKind): string | undefined {
-    const schemes = config.urlscheme[kind];
-    if (/iPad|iPhone|iPod/i.test(navigator.userAgent) || isIPadOS()) return schemes.ios;
-    if (/Android/i.test(navigator.userAgent)) return schemes.android;
-    if (/Macintosh/i.test(navigator.userAgent)) return schemes.mac;
-    if (/Windows/i.test(navigator.userAgent)) return schemes.win;
+export function manualEncodeUnavailableReason(isRecording: boolean, presets: readonly string[]): string | undefined {
+    if (isRecording) return '録画中のため、エンコードを追加できません。';
+    if (presets.length === 0) return 'エンコードプリセットが設定されていません。';
     return undefined;
-}
-
-function buildURLScheme(urlScheme: string, address: string, filename: string): string {
-    const protocol = window.location.protocol.replace(':', '');
-    const targetAddress = /vlc-x-callback/.test(urlScheme) ? encodeURIComponent(address) : address;
-    let result = urlScheme;
-    if (/Windows/i.test(navigator.userAgent)) {
-        result = result.replace(/PROTOCOL:\/\/ADDRESS/g, `${protocol}%3A//${targetAddress}`);
-    }
-    return result
-        .replace(/PROTOCOL/g, protocol)
-        .replace(/ADDRESS/g, targetAddress)
-        .replace(/FILENAME/g, filename);
 }
 
 export function getRecordedVideoRawURL(videoFileId: number): string {
@@ -35,8 +17,7 @@ export function getRecordedVideoRawURL(videoFileId: number): string {
 }
 
 export function getRecordedVideoPlayURL(videoFileId: number): string {
-    const userAgent = navigator.userAgent;
-    const isAppleMobileWebKit = /AppleWebKit/i.test(userAgent) && (/iPad|iPhone|iPod/i.test(userAgent) || isIPadOS());
+    const isAppleMobileWebKit = /AppleWebKit/i.test(navigator.userAgent) && isAppleMobileDevice();
     return isAppleMobileWebKit ? withBasePath(`/api/videos/${videoFileId}/web`) : getRecordedVideoRawURL(videoFileId);
 }
 
@@ -52,10 +33,10 @@ export function getRecordedVideoSchemeURL(video: VideoFile, config: Config, sett
     const enabled = kind === 'video' ? settings.shouldUseRecordedViewURLScheme : settings.shouldUseRecordedDownloadURLScheme;
     if (!enabled) return null;
     const custom = kind === 'video' ? settings.recordedViewURLScheme : settings.recordedDownloadURLScheme;
-    const scheme = custom !== null && custom.length > 0 ? custom : platformScheme(config, kind);
+    const scheme = custom !== null && custom.length > 0 ? custom : getPlatformURLScheme(config.urlscheme[kind]);
     if (scheme === undefined || scheme.length === 0) return null;
     const raw = kind === 'video' ? getRecordedVideoRawURL(video.id) : getRecordedVideoDownloadRawURL(video.id);
-    return buildURLScheme(scheme, `${window.location.host}${raw}`, video.filename);
+    return buildURLScheme(scheme, raw, video.filename);
 }
 
 const kodiHostStorageKey = 'SendVideoFileSelectHostSetting';
@@ -88,15 +69,7 @@ export interface RecordedRelatedSearchOption {
 export function createRecordedRelatedSearchOption(item: Pick<RecordedItem, 'name' | 'ruleId'>): RecordedRelatedSearchOption {
     if (item.ruleId !== undefined) return { ruleId: item.ruleId };
 
-    const title = item.name
-        .replace(/\[.+?\]/g, ' ')
-        .replace(/\【.+?\】/g, ' ')
-        .replace(/\(.\)/g, ' ')
-        .replace(/ +/g, ' ')
-        .trim();
-    const delimiter = title.includes(' #') ? ' #' : title.includes('「') ? '「' : '';
-    const keyword = delimiter.length > 0 ? title.split(delimiter)[0] : title;
-    return { keyword: keyword.length > 0 ? keyword : title };
+    return { keyword: createProgramSearchKeyword(item.name, 'normalized') };
 }
 
 export interface RecordedStreamOption {

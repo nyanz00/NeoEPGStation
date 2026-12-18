@@ -28,12 +28,13 @@ import {
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChannelItem, RecordedItem, Rule, VideoSubtitle } from '../../../api';
-import { type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { createPath, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppLayout } from '../components/AppLayout';
 import { TwitterPanel } from '../components/TwitterPanel';
 import { api } from '../core/api/queries';
+import { recordedDetailQueryOptions } from '../core/api/recordedDetail';
 import {
     createRecordedRelatedSearchOption,
     getRecordedStreamOptions,
@@ -51,6 +52,7 @@ import { AssCommentCore } from '../core/player/AssCommentCore';
 import { type DPlayerTrackSetting, updateDPlayerTrackSettings } from '../core/player/DPlayerUi';
 import { CanvasSubtitleRenderer } from '../core/player/CanvasSubtitleRenderer';
 import { RecordedPlayerCore, type RecordedPlayerSourceType, type RecordedPlayerState } from '../core/player/RecordedPlayerCore';
+import { usePlayerPointerControls } from '../core/player/usePlayerPointerControls';
 import { useTouchPlayerControls } from '../core/player/useTouchPlayerControls';
 import { RecordedPlaybackTracker, type RecordedPlaybackSample } from '../core/player/RecordedPlaybackTracker';
 import type { JikkyoComment } from '../core/player/jikkyoComment';
@@ -58,21 +60,13 @@ import { getRecordedCommentPolicy } from '../core/player/recordedCommentPolicy';
 import { formatProgramDate, formatProgramTime, programDuration, programGenrePathLabels } from '../core/program';
 import { useActiveUser } from '../core/storage/activeUser';
 import { useSettings, type WatchDanmakuFrameRateLimit, type WebKitPlaybackMode } from '../core/storage/settings';
+import { usePlayerPanelOpen } from '../core/storage/playerPanel';
 import { useViewerProfile } from '../core/storage/viewerProfile';
 
 type PanelTab = 'program' | 'rules' | 'comments' | 'twitter';
 
-const RECORDED_PLAYER_PANEL_OPEN_STORAGE_KEY = 'neoepgstation-recorded-player-panel-open';
 const PLAY_SUBTITLE_PREVIEW_LOOK_BEHIND = 30;
 const PLAY_SUBTITLE_PREVIEW_DURATION = 3 * 60 + PLAY_SUBTITLE_PREVIEW_LOOK_BEHIND;
-
-function loadRecordedPlayerPanelOpen(): boolean {
-    try {
-        return localStorage.getItem(RECORDED_PLAYER_PANEL_OPEN_STORAGE_KEY) !== 'false';
-    } catch {
-        return true;
-    }
-}
 
 interface PlayerSource {
     src: string;
@@ -117,6 +111,7 @@ function RecordedPlayer({
     subtitleIsNicoJk,
     danmakuSubtitleText,
     subtitleDanmaku,
+    commentSubtitleIndex,
     forceSubtitleStroke,
     danmakuHighRefreshRate,
     danmakuFrameRateLimit,
@@ -146,6 +141,7 @@ function RecordedPlayer({
     subtitleIsNicoJk: boolean;
     danmakuSubtitleText: string | null;
     subtitleDanmaku: boolean;
+    commentSubtitleIndex: number | null;
     forceSubtitleStroke: boolean;
     danmakuHighRefreshRate: boolean;
     danmakuFrameRateLimit: WatchDanmakuFrameRateLimit;
@@ -174,9 +170,7 @@ function RecordedPlayer({
     const container = useRef<HTMLDivElement | null>(null);
     const coreRef = useRef<RecordedPlayerCore | null>(null);
     const rendererRef = useRef(new CanvasSubtitleRenderer());
-    const assCommentRef = useRef<AssCommentCore | null>(null);
-    const assCommentModeRef = useRef<'danmaku' | 'subtitle' | null>(null);
-    const assCommentVideoRef = useRef<HTMLVideoElement | null>(null);
+    const assCommentRef = useRef<{ core: AssCommentCore; mode: 'danmaku' | 'subtitle'; video: HTMLVideoElement; subtitleIndex: number } | null>(null);
     const [video, setVideo] = useState<HTMLVideoElement | null>(null);
     const [controlsVisible, setControlsVisible] = useState(true);
     const [controlsPortal, setControlsPortal] = useState<HTMLElement | null>(null);
@@ -184,8 +178,11 @@ function RecordedPlayer({
     const [state, setState] = useState<RecordedPlayerState>({ isLoading: true, isBuffering: false, loadingText: 'プレイヤーを初期化中...' });
     const playbackBlockedRef = useRef(playbackBlocked);
     const playbackResumeRef = useRef(resumePlaying);
+    const qualityChangeRef = useRef(onQualityChange);
+    useLayoutEffect(() => {
+        qualityChangeRef.current = onQualityChange;
+    }, [onQualityChange]);
     playbackBlockedRef.current = playbackBlocked;
-    const pointerInPersistentBottomControlsRef = useRef(false);
     const showPlayerControls = useCallback((): void => {
         setControlsVisible(true);
         coreRef.current?.showControls();
@@ -196,25 +193,11 @@ function RecordedPlayer({
     }, []);
     const activatePlayerAudio = useCallback((): void => coreRef.current?.activateAudio(), []);
     const touchControls = useTouchPlayerControls(controlsVisible, showPlayerControls, hidePlayerControls, activatePlayerAudio);
-    const handlePointerMove = useCallback(
-        (event: ReactPointerEvent<HTMLElement>): void => {
-            if (event.pointerType === 'mouse' && persistentBottomControls) {
-                const playerRect = event.currentTarget.getBoundingClientRect();
-                const isInBottomControls = event.clientY >= playerRect.bottom - 56;
-                if (isInBottomControls) {
-                    if (!pointerInPersistentBottomControlsRef.current) {
-                        pointerInPersistentBottomControlsRef.current = true;
-                        setControlsVisible(false);
-                        onControlsVisibilityChange(false);
-                    }
-                    return;
-                }
-            }
-
-            pointerInPersistentBottomControlsRef.current = false;
-            showPlayerControls();
-        },
-        [onControlsVisibilityChange, persistentBottomControls, showPlayerControls],
+    const { handlePointerMove, handlePointerLeave, handleControlsVisibilityChange } = usePlayerPointerControls(
+        persistentBottomControls,
+        showPlayerControls,
+        setControlsVisible,
+        onControlsVisibilityChange,
     );
 
     useLayoutEffect(() => {
@@ -237,10 +220,7 @@ function RecordedPlayer({
         window.addEventListener('pagehide', handlePageHide);
         setVideo(null);
         rendererRef.current.clear();
-        assCommentRef.current?.destroy();
-        assCommentRef.current = null;
-        assCommentModeRef.current = null;
-        assCommentVideoRef.current = null;
+        onCommentsReset();
         const core = new RecordedPlayerCore({
             container: container.current,
             src: source.src,
@@ -257,7 +237,7 @@ function RecordedPlayer({
             commentsUrl: source.commentsUrl,
             qualityOptions,
             selectedQualityIndex,
-            onQualityChange,
+            onQualityChange: index => qualityChangeRef.current?.(index),
             autoplay: resumePlaying && !playbackBlockedRef.current,
             onReady: (nextVideo, restartState) => {
                 const position = restartState?.position ?? startPosition;
@@ -276,11 +256,7 @@ function RecordedPlayer({
             onCommentsChange,
             onCommentPositionChange,
             onCommentStatus,
-            onControlsVisibilityChange: visible => {
-                if (visible && pointerInPersistentBottomControlsRef.current) return;
-                setControlsVisible(visible);
-                onControlsVisibilityChange(visible);
-            },
+            onControlsVisibilityChange: handleControlsVisibilityChange,
             onControlsPortalReady: setControlsPortal,
             onError: error => console.error('[RecordedWatch]', error),
         });
@@ -290,10 +266,8 @@ function RecordedPlayer({
             onVideoReady(null);
             coreRef.current = null;
             rendererRef.current.clear();
-            assCommentRef.current?.destroy();
+            assCommentRef.current?.core.destroy();
             assCommentRef.current = null;
-            assCommentModeRef.current = null;
-            assCommentVideoRef.current = null;
             core.destroy();
             if (keepTimer !== null) window.clearInterval(keepTimer);
             window.removeEventListener('pagehide', handlePageHide);
@@ -308,9 +282,8 @@ function RecordedPlayer({
         onCommentPositionChange,
         onCommentStatus,
         onCommentsReset,
-        onControlsVisibilityChange,
+        handleControlsVisibilityChange,
         onVideoReady,
-        onQualityChange,
         qualityOptions,
         resumePlaying,
         selectedQualityIndex,
@@ -363,48 +336,46 @@ function RecordedPlayer({
         void rendererRef.current.setSubtitle(video, subtitleText, subtitleIsNicoJk).catch(error => console.error('[RecordedWatch:subtitles]', error));
     }, [subtitleIsNicoJk, subtitleText, video]);
 
+    const assCommentMode = subtitleDanmaku ? 'danmaku' : subtitleIsNicoJk ? 'subtitle' : null;
+    const commentAss = assCommentMode === 'danmaku' ? danmakuSubtitleText : assCommentMode === 'subtitle' ? subtitleText : null;
     useEffect(() => {
-        const mode = subtitleDanmaku ? 'danmaku' : subtitleIsNicoJk ? 'subtitle' : null;
-        const ass = mode === 'danmaku' ? danmakuSubtitleText : mode === 'subtitle' ? subtitleText : null;
-        if (video === null || mode === null || ass === null) {
-            assCommentRef.current?.destroy();
+        const current = assCommentRef.current;
+        if (video === null || video !== coreRef.current?.getVideoElement() || assCommentMode === null || commentAss === null || commentSubtitleIndex === null) {
+            if (current === null) return;
+            current.core.destroy();
             assCommentRef.current = null;
-            assCommentModeRef.current = null;
-            assCommentVideoRef.current = null;
             coreRef.current?.clearDanmaku();
             onCommentsReset();
 
             return;
         }
 
-        if (assCommentRef.current !== null && assCommentModeRef.current === mode && assCommentVideoRef.current === video) {
-            assCommentRef.current.updateAss(ass);
+        if (current !== null && current.mode === assCommentMode && current.video === video && current.subtitleIndex === commentSubtitleIndex) {
+            current.core.updateAss(commentAss);
 
             return;
         }
 
-        assCommentRef.current?.destroy();
+        current?.core.destroy();
         coreRef.current?.clearDanmaku();
         onCommentsReset();
         const comments = new AssCommentCore({
-            ass,
+            ass: commentAss,
             video,
-            onComment: mode === 'danmaku' ? comment => coreRef.current?.drawDanmaku(comment) : () => {},
+            onComment: assCommentMode === 'danmaku' ? comment => coreRef.current?.drawDanmaku(comment) : () => {},
             onCommentsChange,
             onPositionChange: onCommentPositionChange,
-            getDisplayTime: mode === 'danmaku' ? (comment, originalTime) => coreRef.current?.getDanmakuDisplayTime(comment, originalTime) ?? originalTime : undefined,
+            getDisplayTime: assCommentMode === 'danmaku' ? (comment, originalTime) => coreRef.current?.getDanmakuDisplayTime(comment, originalTime) ?? originalTime : undefined,
             onReset:
-                mode === 'danmaku'
+                assCommentMode === 'danmaku'
                     ? () => {
                           coreRef.current?.clearDanmaku();
                       }
                     : undefined,
         });
-        assCommentRef.current = comments;
-        assCommentModeRef.current = mode;
-        assCommentVideoRef.current = video;
+        assCommentRef.current = { core: comments, mode: assCommentMode, video, subtitleIndex: commentSubtitleIndex };
         comments.start();
-    }, [danmakuSubtitleText, onCommentPositionChange, onCommentsChange, onCommentsReset, subtitleDanmaku, subtitleIsNicoJk, subtitleText, video]);
+    }, [assCommentMode, commentAss, commentSubtitleIndex, onCommentPositionChange, onCommentsChange, onCommentsReset, video]);
 
     const seekBy = (seconds: number): void => {
         if (video === null) return;
@@ -423,9 +394,7 @@ function RecordedPlayer({
         <Box
             {...touchControls}
             onPointerMove={handlePointerMove}
-            onPointerLeave={() => {
-                pointerInPersistentBottomControlsRef.current = false;
-            }}
+            onPointerLeave={handlePointerLeave}
             sx={{
                 position: 'relative',
                 width: '100%',
@@ -831,6 +800,7 @@ function CommentPanel({
     onScroll,
     onReturnToCurrent,
     subtitleError,
+    commentCountKnown,
 }: {
     comments: JikkyoComment[];
     status: string;
@@ -839,59 +809,62 @@ function CommentPanel({
     onScroll: (list: HTMLDivElement) => void;
     onReturnToCurrent: () => void;
     subtitleError?: { message: string; onRetry: () => void };
+    commentCountKnown: boolean;
 }): ReactNode {
     return (
-        <Box ref={listRef} onScroll={event => onScroll(event.currentTarget)} sx={{ height: '100%', overflowY: 'auto', p: 1.5 }}>
-            <Stack direction="row" spacing={1} sx={{ mb: 1.5, alignItems: 'center' }}>
+        <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <Stack component="header" direction="row" spacing={1} sx={{ p: 1.5, flexShrink: 0, alignItems: 'center' }}>
                 <ChatBubbleOutlineOutlined />
                 <Typography variant="h6" sx={{ fontWeight: 800 }}>
-                    コメント
+                    {commentCountKnown ? `コメント (${comments.length.toLocaleString('ja-JP')})` : 'コメント'}
                 </Typography>
             </Stack>
-            {subtitleError && (
-                <Alert
-                    severity="error"
-                    sx={{ mb: 1.5 }}
-                    action={
-                        <Button color="inherit" size="small" onClick={subtitleError.onRetry}>
-                            再試行
-                        </Button>
-                    }
-                >
-                    {subtitleError.message}
-                </Alert>
-            )}
-            {!autoFollow && comments.length > 0 && (
-                <Button fullWidth size="small" variant="contained" onClick={onReturnToCurrent} sx={{ position: 'sticky', top: 0, zIndex: 2, mb: 1.25 }}>
-                    現在位置に戻る
-                </Button>
-            )}
-            {comments.length === 0 ? (
-                <Typography color="text.secondary" sx={{ py: 5, textAlign: 'center', whiteSpace: 'pre-wrap' }}>
-                    {status}
-                </Typography>
-            ) : (
-                <Stack spacing={0.85}>
-                    {comments.map((comment, index) => (
-                        <Stack
-                            key={`${comment.id.toString(10)}-${comment.postedAt.toString(10)}-${index.toString(10)}`}
-                            data-comment-index={index}
-                            direction="row"
-                            spacing={1}
-                            sx={{
-                                alignItems: 'flex-start',
-                                contentVisibility: 'auto',
-                                containIntrinsicSize: '28px',
-                            }}
-                        >
-                            <Typography sx={{ minWidth: 0, flex: 1, lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>{comment.text}</Typography>
-                            <Typography variant="caption" color="text.secondary" sx={{ pt: 0.2, flex: '0 0 auto' }}>
-                                {commentTime(comment)}
-                            </Typography>
-                        </Stack>
-                    ))}
-                </Stack>
-            )}
+            <Box ref={listRef} onScroll={event => onScroll(event.currentTarget)} sx={{ minHeight: 0, flex: 1, overflowY: 'auto', px: 1.5, pb: 1.5 }}>
+                {subtitleError && (
+                    <Alert
+                        severity="error"
+                        sx={{ mb: 1.5 }}
+                        action={
+                            <Button color="inherit" size="small" onClick={subtitleError.onRetry}>
+                                再試行
+                            </Button>
+                        }
+                    >
+                        {subtitleError.message}
+                    </Alert>
+                )}
+                {!autoFollow && comments.length > 0 && (
+                    <Button fullWidth size="small" variant="contained" onClick={onReturnToCurrent} sx={{ position: 'sticky', top: 0, zIndex: 2, mb: 1.25 }}>
+                        現在位置に戻る
+                    </Button>
+                )}
+                {comments.length === 0 ? (
+                    <Typography color="text.secondary" sx={{ py: 5, textAlign: 'center', whiteSpace: 'pre-wrap' }}>
+                        {subtitleError ? null : status}
+                    </Typography>
+                ) : (
+                    <Stack spacing={0.85}>
+                        {comments.map((comment, index) => (
+                            <Stack
+                                key={`${comment.id.toString(10)}-${comment.postedAt.toString(10)}-${index.toString(10)}`}
+                                data-comment-index={index}
+                                direction="row"
+                                spacing={1}
+                                sx={{
+                                    alignItems: 'flex-start',
+                                    contentVisibility: 'auto',
+                                    containIntrinsicSize: '28px',
+                                }}
+                            >
+                                <Typography sx={{ minWidth: 0, flex: 1, lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>{comment.text}</Typography>
+                                <Typography variant="caption" color="text.secondary" sx={{ pt: 0.2, flex: '0 0 auto' }}>
+                                    {commentTime(comment)}
+                                </Typography>
+                            </Stack>
+                        ))}
+                    </Stack>
+                )}
+            </Box>
         </Box>
     );
 }
@@ -1014,7 +987,7 @@ export function RecordedWatchPage(): ReactNode {
     const streamSubtitleFileKey = params.get('subtitleFileKey') ?? undefined;
     const validIds = Number.isSafeInteger(videoFileId) && videoFileId >= 0 && Number.isSafeInteger(recordedId) && recordedId >= 0;
     const valid = validIds && (!streaming || (Number.isSafeInteger(mode) && mode >= 0 && quality.length > 0));
-    const [panelOpen, setPanelOpen] = useState(loadRecordedPlayerPanelOpen);
+    const [panelOpen, setPanelOpen] = usePlayerPanelOpen('recorded');
     const [panelMounted, setPanelMounted] = useState(panelOpen);
     const [panelTab, setPanelTab] = useState<PanelTab>('program');
     const [overlayVisible, setOverlayVisible] = useState(true);
@@ -1025,14 +998,6 @@ export function RecordedWatchPage(): ReactNode {
     const [preparingSubtitleIndex, setPreparingSubtitleIndex] = useState<number | 'none' | null>(null);
     const [resumePosition, setResumePosition] = useState<number | null>(null);
     const [resumePlaying, setResumePlaying] = useState(true);
-
-    useEffect(() => {
-        try {
-            localStorage.setItem(RECORDED_PLAYER_PANEL_OPEN_STORAGE_KEY, panelOpen.toString());
-        } catch {
-            // Playback remains available even when browser storage is unavailable.
-        }
-    }, [panelOpen]);
 
     useEffect(() => {
         if (panelOpen) {
@@ -1058,8 +1023,7 @@ export function RecordedWatchPage(): ReactNode {
     const commentList = useRef<HTMLDivElement | null>(null);
     const expectedCommentScrollTop = useRef<number | null>(null);
     const recorded = useQuery({
-        queryKey: ['recorded-detail', recordedId, settings.isHalfWidthDisplayed],
-        queryFn: () => api.getRecordedItem(recordedId, settings.isHalfWidthDisplayed),
+        ...recordedDetailQueryOptions(recordedId, settings.isHalfWidthDisplayed),
         enabled: validIds,
     });
     const playbackUserId = typeof activeUser === 'number' ? activeUser : null;
@@ -1163,11 +1127,16 @@ export function RecordedWatchPage(): ReactNode {
     const normalSubtitleTextCached = queryClient.getQueryData(normalSubtitleTextQueryKey) !== undefined;
     const subtitleTextPreview = useQuery({
         queryKey: ['video-subtitle-text-preview', videoFileId, 'normal', selectedSubtitleIndex, subtitlePreviewStartAt],
-        queryFn: () =>
-            api.getVideoSubtitleText(videoFileId, selectedSubtitleIndex!, {
-                startAt: subtitlePreviewStartAt,
-                duration: PLAY_SUBTITLE_PREVIEW_DURATION,
-            }),
+        queryFn: ({ signal }) =>
+            api.getVideoSubtitleText(
+                videoFileId,
+                selectedSubtitleIndex!,
+                {
+                    startAt: subtitlePreviewStartAt,
+                    duration: PLAY_SUBTITLE_PREVIEW_DURATION,
+                },
+                signal,
+            ),
         enabled: normalSubtitleEnabled && !normalSubtitleTextCached,
         retry: false,
         staleTime: Number.POSITIVE_INFINITY,
@@ -1184,11 +1153,16 @@ export function RecordedWatchPage(): ReactNode {
     const danmakuSubtitleTextCached = queryClient.getQueryData(danmakuSubtitleTextQueryKey) !== undefined;
     const danmakuSubtitleTextPreview = useQuery({
         queryKey: ['video-subtitle-text-preview', videoFileId, 'danmaku', selectedDanmakuSubtitleIndex, subtitlePreviewStartAt],
-        queryFn: () =>
-            api.getVideoSubtitleText(videoFileId, selectedDanmakuSubtitleIndex!, {
-                startAt: subtitlePreviewStartAt,
-                duration: PLAY_SUBTITLE_PREVIEW_DURATION,
-            }),
+        queryFn: ({ signal }) =>
+            api.getVideoSubtitleText(
+                videoFileId,
+                selectedDanmakuSubtitleIndex!,
+                {
+                    startAt: subtitlePreviewStartAt,
+                    duration: PLAY_SUBTITLE_PREVIEW_DURATION,
+                },
+                signal,
+            ),
         enabled: danmakuSubtitleEnabled && !danmakuSubtitleTextCached,
         retry: false,
         staleTime: Number.POSITIVE_INFINITY,
@@ -1201,7 +1175,7 @@ export function RecordedWatchPage(): ReactNode {
         // Their numeric subtitleIndex values come from the same file and can
         // otherwise share a cache entry while the two selectors are changing.
         queryKey: normalSubtitleTextQueryKey,
-        queryFn: () => api.getVideoSubtitleText(videoFileId, selectedSubtitleIndex!),
+        queryFn: ({ signal }) => api.getVideoSubtitleText(videoFileId, selectedSubtitleIndex!, undefined, signal),
         // Do not let one track's full-file extraction compete with another
         // track that is still being prepared for initial playback.
         enabled: normalSubtitleEnabled && startupSubtitlePreviewsSettled,
@@ -1209,10 +1183,14 @@ export function RecordedWatchPage(): ReactNode {
     });
     const danmakuSubtitleText = useQuery({
         queryKey: danmakuSubtitleTextQueryKey,
-        queryFn: () => api.getVideoSubtitleText(videoFileId, selectedDanmakuSubtitleIndex!),
+        queryFn: ({ signal }) => api.getVideoSubtitleText(videoFileId, selectedDanmakuSubtitleIndex!, undefined, signal),
         enabled: danmakuSubtitleEnabled && startupSubtitlePreviewsSettled,
         staleTime: Number.POSITIVE_INFINITY,
     });
+    const commentTrackEnabled = subtitleDanmaku ? danmakuSubtitleEnabled : normalSubtitleEnabled && isNicoJkSubtitle(selectedSubtitle);
+    const commentPreview = subtitleDanmaku ? danmakuSubtitleTextPreview : subtitleTextPreview;
+    const commentFullText = subtitleDanmaku ? danmakuSubtitleText : subtitleText;
+    const waitingForCommentText = commentTrackEnabled && commentPreview.data === undefined && commentFullText.data === undefined;
     const prioritySubtitleFullExtractionsSettled =
         (normalSubtitleEnabled || danmakuSubtitleEnabled) &&
         (!normalSubtitleEnabled || subtitleText.isSuccess || subtitleText.isError) &&
@@ -1475,7 +1453,6 @@ export function RecordedWatchPage(): ReactNode {
         danmakuSubtitleIndexParam,
     ]);
     useEffect(() => {
-        resetComments();
         setCommentStatus(
             usesJikkyo
                 ? 'TS録画の実況過去ログを取得しています…'
@@ -1487,10 +1464,9 @@ export function RecordedWatchPage(): ReactNode {
                     ? 'エンコード済みSTREAMINGでは、選択した字幕を映像へ焼き込んで再生します。'
                     : '録画ファイル情報を確認しています…',
         );
-    }, [recordedId, resetComments, selectedVideo?.type, subtitleDanmaku, usesClientSubtitles, usesJikkyo, videoFileId]);
+    }, [recordedId, selectedVideo?.type, subtitleDanmaku, usesClientSubtitles, usesJikkyo, videoFileId]);
     useEffect(() => {
         if (usesClientSubtitles) {
-            resetComments();
             setCommentStatus(
                 subtitleDanmaku
                     ? selectedDanmakuSubtitleIndex === null
@@ -1503,7 +1479,7 @@ export function RecordedWatchPage(): ReactNode {
                         : '選択中のASS字幕は実況コメントではありません。',
             );
         }
-    }, [resetComments, selectedDanmakuSubtitleIndex, selectedSubtitle, selectedSubtitleIndex, subtitleDanmaku, usesClientSubtitles]);
+    }, [selectedDanmakuSubtitleIndex, selectedSubtitle, selectedSubtitleIndex, subtitleDanmaku, usesClientSubtitles]);
     const scrollCommentsToCurrent = useCallback((): number | null => {
         const list = commentList.current;
         if (panelTab !== 'comments' || list === null || nextCommentIndex === null || comments.length === 0) return null;
@@ -1575,7 +1551,7 @@ export function RecordedWatchPage(): ReactNode {
         ],
     );
     const source = useMemo<PlayerSource | null>(() => {
-        if (!valid) return null;
+        if (!valid || selectedVideo === undefined) return null;
         if (!streaming)
             return {
                 src: getRecordedVideoPlayURL(videoFileId),
@@ -1583,7 +1559,6 @@ export function RecordedWatchPage(): ReactNode {
                 enableAribSubtitle: false,
                 commentsUrl: usesJikkyo ? withBasePath(`/api/videos/${videoFileId.toString(10)}/comments`) : undefined,
             };
-        if (selectedVideo === undefined) return null;
         const vodSessionId = createSessionId();
         return {
             src: getRecordedStreamURL(
@@ -1652,7 +1627,7 @@ export function RecordedWatchPage(): ReactNode {
                     searchKeyword={relatedSearch?.keyword}
                     records={ruleRecords.data?.records ?? []}
                     currentId={item.id}
-                    onSelect={id => void navigate(`/recorded/detail/${id.toString(10)}`)}
+                    onSelect={id => void navigate(`/recorded/detail/${id.toString(10)}`, { state: { appBack: createPath(location) } })}
                 />
             );
         }
@@ -1668,14 +1643,17 @@ export function RecordedWatchPage(): ReactNode {
             ) : (
                 <CommentPanel
                     comments={comments}
-                    status={commentStatus}
+                    commentCountKnown={!waitingForCommentText}
+                    status={
+                        waitingForCommentText ? (commentPreview.isError ? '弾幕字幕の先行取得に失敗しました。全件を取得しています…' : '弾幕字幕を取得しています…') : commentStatus
+                    }
                     listRef={commentList}
                     autoFollow={commentAutoFollow}
                     onScroll={handleCommentScroll}
                     onReturnToCurrent={returnCommentsToCurrent}
                     subtitleError={
-                        danmakuSubtitleEnabled && danmakuSubtitleText.isError
-                            ? { message: '弾幕字幕の全体を取得できませんでした。', onRetry: () => void danmakuSubtitleText.refetch() }
+                        commentTrackEnabled && commentFullText.isError && !commentFullText.isFetching
+                            ? { message: '弾幕字幕の全体を取得できませんでした。', onRetry: () => void commentFullText.refetch() }
                             : undefined
                     }
                 />
@@ -1721,6 +1699,7 @@ export function RecordedWatchPage(): ReactNode {
                             subtitleIsNicoJk={usesClientSubtitles && !subtitleDanmaku && isNicoJkSubtitle(selectedSubtitle)}
                             danmakuSubtitleText={usesClientSubtitles ? (danmakuSubtitleText.data?.subtitleText ?? danmakuSubtitleTextPreview.data?.subtitleText ?? null) : null}
                             subtitleDanmaku={subtitleDanmaku}
+                            commentSubtitleIndex={subtitleDanmaku ? selectedDanmakuSubtitleIndex : selectedSubtitleIndex}
                             forceSubtitleStroke={settings.isForceEnableSubtitleStroke}
                             danmakuHighRefreshRate={settings.watchDanmakuHighRefreshRate}
                             danmakuFrameRateLimit={settings.watchDanmakuFrameRateLimit}

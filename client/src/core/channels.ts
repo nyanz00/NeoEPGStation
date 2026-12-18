@@ -1,4 +1,4 @@
-import type { ChannelId, ChannelItem, ScheduleChannleItem } from '../../../api';
+import type { BroadcastStatus, ChannelId, ChannelItem, ChannelType, Schedule, ScheduleChannleItem } from '../../../api';
 
 const paidBroadcastChannelPattern =
     /AT[\s-]*X|キッズステーション|アニマックス|ディズニー|WOWOW|スターチャンネル|J[\s:：-]*COM[\s-]*BS|J SPORTS|日本映画専門|時代劇専門|チャンネルNECO|ファミリー劇場|テレ朝チャンネル|TBSチャンネル|フジテレビ(?:ONE|TWO|NEXT)|日テレプラス|ホームドラマ|衛星劇場|東映チャンネル|カートゥーン|GAORA|スカイA/i;
@@ -82,4 +82,21 @@ export function isDefaultVisibleChannel(channel: Pick<ScheduleChannleItem, 'name
         /^BS10(?:プレミアム)?(?:の)?ご案内/.test(name) ||
         /^スカパー!?(?:ガイド|.*ご案内チャンネル)/.test(name)
     );
+}
+
+export function visibleOnAirSchedules(schedules: readonly Schedule[], broadcast: BroadcastStatus | undefined, showInformationalChannels: boolean): Schedule[] {
+    return schedules.filter(({ channel }) => broadcast?.[channel.channelType] !== false && (showInformationalChannels || isDefaultVisibleChannel(channel)));
+}
+
+const onAirWaveOrder: ChannelType[] = ['GR', 'GR-ALT1', 'GR-ALT2', 'GR-ALT3', 'BS', 'CS', 'SKY', 'BS4K'];
+
+export function onAirWaves(schedules: readonly Schedule[]): ChannelType[] {
+    return Array.from(new Set(schedules.map(({ channel }) => channel.channelType))).sort((left, right) => {
+        const leftIndex = onAirWaveOrder.indexOf(left);
+        const rightIndex = onAirWaveOrder.indexOf(right);
+        if (leftIndex === -1 && rightIndex === -1) return left.localeCompare(right, 'ja');
+        if (leftIndex === -1) return 1;
+        if (rightIndex === -1) return -1;
+        return leftIndex - rightIndex;
+    });
 }

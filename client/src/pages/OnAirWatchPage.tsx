@@ -31,43 +31,37 @@ import {
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import type { ChannelJikkyoStatus, ChannelType, Schedule, ScheduleChannleItem, ScheduleProgramItem } from '../../../api';
-import { type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAppLayout } from '../components/AppLayout';
 import { TwitterPanel } from '../components/TwitterPanel';
+import { onAirReserveListQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
-import { isDefaultVisibleChannel } from '../core/channels';
+import { onAirWaves, visibleOnAirSchedules } from '../core/channels';
 import { getLiveStreamURL, type LiveStreamType } from '../core/media/live';
-import { useAppBack } from '../core/navigation';
+import { appBackLabel, useAppBack } from '../core/navigation';
 import { withBasePath } from '../core/path';
 import { LiveMpegTsPlayerCore, type LiveMpegTsPlayerState } from '../core/player/LiveMpegTsPlayerCore';
+import { usePlayerPointerControls } from '../core/player/usePlayerPointerControls';
 import { useTouchPlayerControls } from '../core/player/useTouchPlayerControls';
 import type { JikkyoComment } from '../core/player/jikkyoComment';
-import { channelTypeLabel, formatProgramDate, formatProgramTime, isLikelyBroadcastPauseTime, programDuration, programGenrePathLabels } from '../core/program';
+import {
+    channelTypeLabel,
+    formatProgramDate,
+    formatProgramTime,
+    isLikelyBroadcastPauseTime,
+    programDuration,
+    programGenrePathLabels,
+    programProgressPercent,
+} from '../core/program';
 import { useActiveUser } from '../core/storage/activeUser';
+import { usePlayerPanelOpen } from '../core/storage/playerPanel';
 import { useSettings, type WatchDanmakuFrameRateLimit, type WebKitPlaybackMode } from '../core/storage/settings';
 import { useViewerProfile } from '../core/storage/viewerProfile';
 import { GuideProgramDialog, reserveIndex } from './GuidePage';
 
 type PanelTab = 'program' | 'channels' | 'comments' | 'twitter';
-
-const waveOrder: ChannelType[] = ['GR', 'GR-ALT1', 'GR-ALT2', 'GR-ALT3', 'BS', 'CS', 'SKY', 'BS4K'];
-
-function waveSort(left: string, right: string): number {
-    const leftIndex = waveOrder.indexOf(left as ChannelType);
-    const rightIndex = waveOrder.indexOf(right as ChannelType);
-    if (leftIndex === -1 && rightIndex === -1) return left.localeCompare(right, 'ja');
-    if (leftIndex === -1) return 1;
-    if (rightIndex === -1) return -1;
-    return leftIndex - rightIndex;
-}
-
-function progress(startAt: number, endAt: number): number {
-    const duration = endAt - startAt;
-    if (duration <= 0) return 0;
-    return Math.min(100, Math.max(0, ((Date.now() - startAt) / duration) * 100));
-}
 
 function LivePlayer({
     channelId,
@@ -116,7 +110,6 @@ function LivePlayer({
     const [controlsPortal, setControlsPortal] = useState<HTMLElement | null>(null);
     const [paused, setPaused] = useState(true);
     const [state, setState] = useState<LiveMpegTsPlayerState>({ isLoading: true, isBuffering: false, loadingText: 'プレイヤーを初期化中...' });
-    const pointerInPersistentBottomControlsRef = useRef(false);
     const showPlayerControls = useCallback((): void => {
         setControlsVisible(true);
         coreRef.current?.showControls();
@@ -127,25 +120,11 @@ function LivePlayer({
     }, []);
     const activatePlayerAudio = useCallback((): void => coreRef.current?.activateAudio(), []);
     const touchControls = useTouchPlayerControls(controlsVisible, showPlayerControls, hidePlayerControls, activatePlayerAudio);
-    const handlePointerMove = useCallback(
-        (event: ReactPointerEvent<HTMLElement>): void => {
-            if (event.pointerType === 'mouse' && persistentBottomControls) {
-                const playerRect = event.currentTarget.getBoundingClientRect();
-                const isInBottomControls = event.clientY >= playerRect.bottom - 56;
-                if (isInBottomControls) {
-                    if (!pointerInPersistentBottomControlsRef.current) {
-                        pointerInPersistentBottomControlsRef.current = true;
-                        setControlsVisible(false);
-                        onControlsVisibilityChange(false);
-                    }
-                    return;
-                }
-            }
-
-            pointerInPersistentBottomControlsRef.current = false;
-            showPlayerControls();
-        },
-        [onControlsVisibilityChange, persistentBottomControls, showPlayerControls],
+    const { handlePointerMove, handlePointerLeave, handleControlsVisibilityChange } = usePlayerPointerControls(
+        persistentBottomControls,
+        showPlayerControls,
+        setControlsVisible,
+        onControlsVisibilityChange,
     );
 
     useLayoutEffect(() => {
@@ -167,11 +146,7 @@ function LivePlayer({
             onStateChange: setState,
             onComment,
             onCommentPostAvailabilityChange,
-            onControlsVisibilityChange: visible => {
-                if (visible && pointerInPersistentBottomControlsRef.current) return;
-                setControlsVisible(visible);
-                onControlsVisibilityChange(visible);
-            },
+            onControlsVisibilityChange: handleControlsVisibilityChange,
             onControlsPortalReady: setControlsPortal,
             onError: error => console.error('[OnAirWatch]', error),
             onWarn: error => console.warn('[OnAirWatch]', error),
@@ -194,7 +169,7 @@ function LivePlayer({
         lowLatency,
         onComment,
         onCommentPostAvailabilityChange,
-        onControlsVisibilityChange,
+        handleControlsVisibilityChange,
         onSendCommentReady,
         src,
         sessionIdentity,
@@ -228,9 +203,7 @@ function LivePlayer({
             data-testid="onair-player"
             {...touchControls}
             onPointerMove={handlePointerMove}
-            onPointerLeave={() => {
-                pointerInPersistentBottomControlsRef.current = false;
-            }}
+            onPointerLeave={handlePointerLeave}
             sx={{
                 position: 'relative',
                 width: '100%',
@@ -474,7 +447,7 @@ function ProgramPanel({
                     {formatProgramDate(program.startAt)} - {formatProgramTime(program.endAt)}（{programDuration(program)}分）
                 </Typography>
             </Box>
-            <LinearProgress variant="determinate" value={progress(program.startAt, program.endAt)} sx={{ height: 4, borderRadius: 2 }} />
+            <LinearProgress variant="determinate" value={programProgressPercent(program)} sx={{ height: 4, borderRadius: 2 }} />
             {program.description !== undefined && (
                 <Typography variant="body2" sx={{ lineHeight: 1.75, whiteSpace: 'pre-wrap' }}>
                     {program.description}
@@ -530,11 +503,12 @@ function ChannelPanel({
     showInformationalChannels: boolean;
     onSelect: (channel: ScheduleChannleItem) => void;
 }): ReactNode {
+    const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
     const visibleSchedules = useMemo(
-        () => schedules.filter(schedule => showInformationalChannels || isDefaultVisibleChannel(schedule.channel)),
-        [schedules, showInformationalChannels],
+        () => visibleOnAirSchedules(schedules, config.data?.broadcast, showInformationalChannels),
+        [schedules, config.data?.broadcast, showInformationalChannels],
     );
-    const waves = useMemo(() => Array.from(new Set(visibleSchedules.map(schedule => schedule.channel.channelType))).sort(waveSort), [visibleSchedules]);
+    const waves = useMemo(() => onAirWaves(visibleSchedules), [visibleSchedules]);
     const [selectedWave, setSelectedWave] = useState(currentWave);
 
     useEffect(() => setSelectedWave(currentWave), [currentWave]);
@@ -771,14 +745,15 @@ function CommentPanel({
 }
 
 export function OnAirWatchPage(): ReactNode {
+    const location = useLocation();
     const [searchParams, setSearchParams] = useSearchParams();
     const settings = useSettings();
     const activeUser = useActiveUser();
     const viewerProfile = useViewerProfile();
     const { toggleDrawer } = useAppLayout();
     const [playerKey, setPlayerKey] = useState(0);
-    const [panelOpen, setPanelOpen] = useState(true);
-    const [panelMounted, setPanelMounted] = useState(true);
+    const [panelOpen, setPanelOpen] = usePlayerPanelOpen('onair');
+    const [panelMounted, setPanelMounted] = useState(panelOpen);
     const [panelTab, setPanelTab] = useState<PanelTab>('program');
     const [overlayVisible, setOverlayVisible] = useState(true);
     const [reserveDialogOpen, setReserveDialogOpen] = useState(false);
@@ -799,6 +774,7 @@ export function OnAirWatchPage(): ReactNode {
     const valid = Number.isSafeInteger(channelId) && channelId >= 0 && Number.isSafeInteger(mode) && mode >= 0 && quality.length > 0;
     const backPath = wave.length > 0 ? `/onair?wave=${encodeURIComponent(wave)}` : '/onair';
     const goBack = useAppBack(backPath);
+    const backTooltip = appBackLabel(location.state, backPath);
     const schedules = useQuery({
         queryKey: ['onair', settings.isHalfWidthDisplayed],
         queryFn: () => api.getBroadcastingSchedules({ isHalfWidth: settings.isHalfWidthDisplayed }),
@@ -826,12 +802,7 @@ export function OnAirWatchPage(): ReactNode {
         refetchInterval: 60_000,
         enabled: valid,
     });
-    const reserveLists = useQuery({
-        queryKey: ['reserve-lists', 'onair-watch'],
-        queryFn: () => api.getReserveLists({ startAt: Date.now() - 6 * 3_600_000, endAt: Date.now() + 12 * 3_600_000 }),
-        staleTime: 30_000,
-        enabled: valid,
-    });
+    const reserveLists = useQuery({ ...onAirReserveListQueryOptions, enabled: valid });
     const recording = useQuery({
         queryKey: ['recording', 'onair-watch', channelId, settings.isHalfWidthDisplayed],
         queryFn: () => api.getRecording({ isHalfWidth: settings.isHalfWidthDisplayed, channelId, offset: 0, limit: 100 }),
@@ -925,7 +896,7 @@ export function OnAirWatchPage(): ReactNode {
         const next = new URLSearchParams(searchParams);
         next.set('channel', channel.id.toString(10));
         next.set('wave', channel.channelType);
-        setSearchParams(next, { replace: true });
+        setSearchParams(next, { replace: true, state: location.state });
         setPlayerKey(value => value + 1);
         setPanelOpen(true);
         setOverlayVisible(true);
@@ -1049,8 +1020,8 @@ export function OnAirWatchPage(): ReactNode {
                                         <MenuOutlined />
                                     </IconButton>
                                 </Tooltip>
-                                <Tooltip title="放映中へ戻る">
-                                    <IconButton color="inherit" onClick={goBack} aria-label="放映中へ戻る">
+                                <Tooltip title={backTooltip}>
+                                    <IconButton color="inherit" onClick={goBack} aria-label={backTooltip}>
                                         <ArrowBackOutlined />
                                     </IconButton>
                                 </Tooltip>
@@ -1126,6 +1097,8 @@ export function OnAirWatchPage(): ReactNode {
                 program={reserveDialogOpen ? (program ?? null) : null}
                 channel={schedule?.channel ?? null}
                 reserve={program === undefined ? undefined : reserves.get(program.id)}
+                reserveStatus={reserveLists.status}
+                onRetryReserveStatus={reserveLists.refetch}
                 onClose={() => setReserveDialogOpen(false)}
             />
         </Box>

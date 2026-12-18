@@ -43,7 +43,12 @@ export default interface IVideoUtil {
     getMpegTsRecordingTime(filePath: string): Promise<VideoRecordingTimeInfo | null>;
     getMpegTsServiceId(filePath: string): Promise<number | null>;
     getSubtitles(filePath: string): Promise<VideoSubtitleInfo[]>;
-    getSubtitleText(filePath: string, subtitleIndex: number, range?: SubtitleTextRange): Promise<string>;
+    getSubtitleText(
+        filePath: string,
+        subtitleIndex: number,
+        range?: SubtitleTextRange,
+        signal?: AbortSignal,
+    ): Promise<string>;
     prepareSubtitle(filePath: string, subtitleIndex: number): Promise<PreparedSubtitleInfo>;
     getPreparedSubtitlePath(key: string): string | undefined;
 }

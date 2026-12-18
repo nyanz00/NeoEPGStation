@@ -3,6 +3,15 @@ import { withBasePath } from '../path';
 import { activeUserStore } from '../storage/activeUser';
 import { viewerProfileStore } from '../storage/viewerProfile';
 
+export class ApiError extends Error {
+    constructor(
+        message: string,
+        readonly status?: number,
+    ) {
+        super(message);
+    }
+}
+
 export const apiClient = axios.create({
     baseURL: withBasePath('/api'),
     headers: {
@@ -36,7 +45,7 @@ apiClient.interceptors.response.use(
                     if (activeSelection.profileId === profileId) activeUserStore.save('master');
                 }
             }
-            return Promise.reject(new Error(message));
+            return Promise.reject(new ApiError(message, error.response?.status));
         }
         return Promise.reject(error);
     },

@@ -5,7 +5,11 @@ import * as api from '../../../../../api.js';
 
 export const get: Operation = async (req, res) => {
     const videoApiModel = container.get<IVideoApiModel>('IVideoApiModel');
-
+    const controller = new AbortController();
+    const onClose = (): void => {
+        if (!res.writableFinished) controller.abort();
+    };
+    res.once('close', onClose);
     try {
         // OpenAPI has already coerced supplied numeric query parameters.
         const startAt = req.query.startAt === undefined ? undefined : Number(req.query.startAt);
@@ -19,10 +23,13 @@ export const get: Operation = async (req, res) => {
                       startAt: startAt ?? 0,
                       duration: duration ?? Number.NaN,
                   },
+            controller.signal,
         );
-        res.status(200).json(result);
+        if (!res.destroyed) res.status(200).json(result);
     } catch (err: any) {
-        api.responseServerError(res, err.message);
+        if (!res.destroyed) api.responseServerError(res, err.message);
+    } finally {
+        res.off('close', onClose);
     }
 };
 

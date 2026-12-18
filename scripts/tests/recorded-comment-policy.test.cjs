@@ -10,6 +10,7 @@ const repoRoot = path.resolve(__dirname, '../..');
 const policyPath = path.join(repoRoot, 'client/src/core/player/recordedCommentPolicy.ts');
 const settingsPath = path.join(repoRoot, 'client/src/core/storage/settings.ts');
 const recordedCommentsPath = path.join(repoRoot, 'client/src/core/player/RecordedJikkyoCommentCore.ts');
+const commentTimelinePath = path.join(repoRoot, 'client/src/core/player/commentTimeline.ts');
 
 function loadTypeScript(sourcePath, mocks = {}) {
     const compiled = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
@@ -223,8 +224,32 @@ function commentWithVpos(comment) {
     return { ...comment, vpos: Math.round(comment.time * 100) };
 }
 
+test('recorded comment position uses the first comment at or after the requested time', () => {
+    const { findFirstCommentIndexAtOrAfterTime } = loadTypeScript(commentTimelinePath);
+    const comments = [{ displayTime: 1 }, { displayTime: 2 }, { displayTime: 2 }, { displayTime: 4 }];
+
+    assert.equal(
+        findFirstCommentIndexAtOrAfterTime(comments, 0),
+        0,
+        'a time before the first comment starts at index zero',
+    );
+    assert.equal(
+        findFirstCommentIndexAtOrAfterTime(comments, 2),
+        1,
+        'duplicate times start at their first matching comment',
+    );
+    assert.equal(
+        findFirstCommentIndexAtOrAfterTime(comments, 5),
+        comments.length,
+        'a time after the last comment points past the end',
+    );
+    assert.equal(findFirstCommentIndexAtOrAfterTime([], 0), 0, 'an empty timeline starts at index zero');
+});
+
 test('normalized Jikkyo and ASS comment responses schedule, pause, seek-reset, and clean up', async () => {
-    const { RecordedJikkyoCommentCore } = loadTypeScript(recordedCommentsPath);
+    const { RecordedJikkyoCommentCore } = loadTypeScript(recordedCommentsPath, {
+        './commentTimeline': loadTypeScript(commentTimelinePath),
+    });
     const originalFetch = globalThis.fetch;
     const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
     const normalizedComments = [];
@@ -300,7 +325,9 @@ test('normalized Jikkyo and ASS comment responses schedule, pause, seek-reset, a
 });
 
 test('destroy aborts an in-flight comment request and ignores a late response', async () => {
-    const { RecordedJikkyoCommentCore } = loadTypeScript(recordedCommentsPath);
+    const { RecordedJikkyoCommentCore } = loadTypeScript(recordedCommentsPath, {
+        './commentTimeline': loadTypeScript(commentTimelinePath),
+    });
     const originalFetch = globalThis.fetch;
     const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
     const frames = createAnimationFrames();

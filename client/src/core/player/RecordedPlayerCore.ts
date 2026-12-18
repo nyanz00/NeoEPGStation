@@ -16,7 +16,7 @@ import { RecordedJikkyoCommentCore } from './RecordedJikkyoCommentCore';
 import { PlayerVolumeController } from './PlayerVolumeController';
 import type { JikkyoComment } from './jikkyoComment';
 import { getRecordedDanmakuDisplayTime } from './recordedDanmakuTiming';
-import { getSubtitleFontFamily } from './subtitleFont';
+import { createAribCaptionOptions } from './aribCaptionOptions';
 import { bindAribCaptionVisibility } from './AribCaptionVisibility';
 
 export type RecordedPlayerSourceType = 'normal' | 'hls' | 'mpegts';
@@ -92,22 +92,6 @@ export interface RecordedPlayerCoreOption {
     onControlsPortalReady?: (container: HTMLElement | null) => void;
     onError?: (error: unknown) => void;
     autoplay: boolean;
-}
-
-function isAppleSafari(): boolean {
-    const userAgent = navigator.userAgent;
-    return /iPad|iPhone|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && /Safari/.test(userAgent) && !/Chrome|Chromium/.test(userAgent));
-}
-
-function aribb24Option(forceSubtitleStroke: boolean): Record<string, unknown> {
-    const font = getSubtitleFontFamily();
-    return {
-        normalFont: font,
-        gaijiFont: font,
-        drcsReplacement: true,
-        enableAutoInBandMetadataTextTrackDetection: isAppleSafari() || !Hls.isSupported(),
-        ...(forceSubtitleStroke ? { forceStrokeColor: 'black' } : {}),
-    };
 }
 
 export class RecordedPlayerCore {
@@ -289,7 +273,7 @@ export class RecordedPlayerCore {
                         liveBufferLatencyMaxLatency: 8,
                     },
                 },
-                aribb24: aribb24Option(this.option.forceSubtitleStroke),
+                aribb24: createAribCaptionOptions(this.option.forceSubtitleStroke),
             },
         };
         if (this.option.enableAribSubtitle) options.subtitle = { type: 'aribb24' };

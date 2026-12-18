@@ -15,7 +15,7 @@ import {
 } from './PlayerCompositeScreenshot';
 import { PlayerVolumeController } from './PlayerVolumeController';
 import type { JikkyoComment } from './jikkyoComment';
-import { getSubtitleFontFamily } from './subtitleFont';
+import { createAribCaptionOptions } from './aribCaptionOptions';
 import { bindAribCaptionVisibility } from './AribCaptionVisibility';
 
 interface DPlayerDanmakuItem {
@@ -98,22 +98,6 @@ export interface LiveMpegTsPlayerCoreOption {
 
 function sleep(time: number): Promise<void> {
     return new Promise(resolve => window.setTimeout(resolve, time));
-}
-
-function isAppleSafari(): boolean {
-    const userAgent = navigator.userAgent;
-    return /iPad|iPhone|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && /Safari/.test(userAgent) && !/Chrome|Chromium/.test(userAgent));
-}
-
-function aribb24Option(forceSubtitleStroke: boolean): Record<string, unknown> {
-    const font = getSubtitleFontFamily();
-    return {
-        normalFont: font,
-        gaijiFont: font,
-        drcsReplacement: true,
-        enableAutoInBandMetadataTextTrackDetection: isAppleSafari() || !Hls.isSupported(),
-        ...(forceSubtitleStroke ? { forceStrokeColor: 'black' } : {}),
-    };
 }
 
 export class LiveMpegTsPlayerCore {
@@ -280,7 +264,7 @@ export class LiveMpegTsPlayerCore {
                         liveSyncPlaybackRate: 1.1,
                     },
                 },
-                aribb24: aribb24Option(this.option.forceSubtitleStroke),
+                aribb24: createAribCaptionOptions(this.option.forceSubtitleStroke),
             },
             danmaku: {
                 user: 'EPGStation',

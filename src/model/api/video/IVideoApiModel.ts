@@ -19,6 +19,7 @@ export default interface IVideoApiModel {
         videoFileId: apid.VideoFileId,
         subtitleIndex: number,
         range?: SubtitleTextRange,
+        signal?: AbortSignal,
     ): Promise<apid.VideoSubtitleText>;
     prepareSubtitle(videoFileId: apid.VideoFileId, subtitleIndex: number): Promise<apid.VideoPreparedSubtitle>;
     startSubtitleTransfer(
