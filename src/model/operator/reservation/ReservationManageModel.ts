@@ -20,7 +20,7 @@ import IExecutionManagementModel from '../../IExecutionManagementModel.js';
 import ILogger from '../../ILogger.js';
 import ILoggerModel from '../../ILoggerModel.js';
 import IReserveOptionChecker from '../IReserveOptionChecker.js';
-import IReservationManageModel from './IReservationManageModel.js';
+import IReservationManageModel, { ReserveCancelOptions } from './IReservationManageModel.js';
 import Tuner from './Tuner.js';
 
 interface ReserveDiffData {
@@ -780,13 +780,13 @@ class ReservationManageModel implements IReservationManageModel {
         const times: IReserveTimeOption[] = [];
 
         // 古い予約情報の取り出し
-        const oldRuleReserves = await this.reserveDB
+        const ruleReserves = await this.reserveDB
             .findRuleId({
                 ruleId: ruleId,
                 hasSkip: true,
                 hasConflict: true,
                 hasOverlap: true,
-                hasEventRelay: false, // イベントリレーの情報は更新対象とさせないため除外
+                hasEventRelay: true,
             })
             .catch(err => {
                 finalize();
@@ -794,6 +794,12 @@ class ReservationManageModel implements IReservationManageModel {
                 this.log.system.error(err);
                 throw err;
             });
+
+        // リレー先は個別に更新する。同じルールの通常予約として作り直すと除外状態が失われる。
+        const oldRuleReserves = ruleReserves.filter(reserve => !reserve.isEventRelay);
+        const relayPrograms = new Set(
+            ruleReserves.filter(reserve => reserve.isEventRelay).map(reserve => reserve.programId),
+        );
 
         // 新しい予約情報検索
         const newRulePrograms =
@@ -912,6 +918,7 @@ class ReservationManageModel implements IReservationManageModel {
             } else if (newRulePrograms.length !== 0) {
                 // 新しいルールに一致する予約情報があった
                 for (const program of newRulePrograms) {
+                    if (relayPrograms.has(program.id)) continue;
                     const newReserve = new Reserve();
                     // 予約情報追加
                     this.setProgramToRuleReserve(newReserve, program, <RuleWithCnt>rule, updateTime);
@@ -1174,11 +1181,8 @@ class ReservationManageModel implements IReservationManageModel {
      * @return string
      */
     private createReserveKey(reserve: Reserve): string {
-        return (
-            (reserve.programId === null
-                ? `${reserve.startAt}-${reserve.endAt}-${reserve.channelId}`
-                : `${reserve.programId}`) + `-${reserve.ruleId}`
-        );
+        const program = reserve.programId ?? `${reserve.startAt}-${reserve.endAt}-${reserve.channelId}`;
+        return `${program}-${reserve.ruleId}${reserve.isEventRelay ? '-relay' : ''}`;
     }
 
     /**
@@ -1275,9 +1279,9 @@ class ReservationManageModel implements IReservationManageModel {
      * 手動予約の場合は削除
      * ルール予約の場合は除外
      * @param reserveId 予約 ID
-     * @param ignoreNotFound 既に削除済みの場合は成功として扱う
+     * @param options 録画終了時はリレー予約を削除し、利用者による除外では解除できるように残す
      */
-    public async cancel(reserveId: apid.ReserveId, ignoreNotFound: boolean = false): Promise<void> {
+    public async cancel(reserveId: apid.ReserveId, options: ReserveCancelOptions = {}): Promise<void> {
         // 実行権取得
         const exeId = await this.executeManagementModel.getExecution(ReservationManageModel.CANCEL_RESERVE_PRIORITY);
         const finalize = () => {
@@ -1295,7 +1299,7 @@ class ReservationManageModel implements IReservationManageModel {
 
         if (cancelReserve === null) {
             finalize();
-            if (ignoreNotFound === true) {
+            if (options.ignoreNotFound === true) {
                 this.log.system.info(`reservation is already removed: ${reserveId}`);
                 return;
             }
@@ -1307,7 +1311,10 @@ class ReservationManageModel implements IReservationManageModel {
 
         // 比較のために新しい予約情報を生成
         const newReserves: Reserve[] = [];
-        if (cancelReserve.ruleId !== null && cancelReserve.isEventRelay === false) {
+        if (
+            cancelReserve.ruleId !== null &&
+            (!cancelReserve.isEventRelay || options.excludeRuleRelay || cancelReserve.isSkip)
+        ) {
             // ルール予約の場合
             if (cancelReserve.isOverlap === true) {
                 // overlap
@@ -1382,7 +1389,7 @@ class ReservationManageModel implements IReservationManageModel {
         }
 
         // ルール予約かチェック
-        if (oldReserve.ruleId === null || oldReserve.isEventRelay === true) {
+        if (oldReserve.ruleId === null) {
             finalize();
             this.log.system.warn(`reservation is not rule reservation: ${reserveId}`);
 
@@ -1401,7 +1408,7 @@ class ReservationManageModel implements IReservationManageModel {
         const newReserve: Reserve = Object.assign({}, oldReserve, { isSkip: false });
         const newReserves: Reserve[] = [newReserve];
         const oldReserves: Reserve[] = [oldReserve];
-        if (oldReserve.programId !== null) {
+        if (!oldReserve.isEventRelay && oldReserve.programId !== null) {
             const siblings = await this.reserveDB.findProgramId(oldReserve.programId).catch(err => {
                 finalize();
                 throw err;
@@ -1840,7 +1847,7 @@ class ReservationManageModel implements IReservationManageModel {
         if (re.ruleId === null) return re.programId.toString(10);
         // 除外・重複解除の記録はルールごとに保持する。
         if (re.isSkip || re.isOverlap) {
-            return `${re.programId}-${re.isSkip ? 'skip' : 'overlap'}-${re.ruleId}`;
+            return `${this.createReserveKey(re)}-${re.isSkip ? 'skip' : 'overlap'}`;
         }
         return `${re.programId.toString(10)}-${re.isConflict}-${re.isOverlap}-${re.isSkip}`;
     }

@@ -34,12 +34,15 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Rule, RuleId } from '../../../api';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { programDialogPaper } from '../components/programDialogStyles';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { PageSubHeader } from '../components/PageSubHeader';
 import { UserSelector } from '../components/UserSelector';
 import { VueCompatiblePagination } from '../components/VueCompatiblePagination';
+import { parseListPage } from '../core/pagination/extendedPagination';
 import { api } from '../core/api/queries';
+import { reconcileSelection } from '../core/selection';
 import { useNotifications } from '../core/notifications/Notifications';
 import { channelName, channelTypeLabel, genrePathLabel } from '../core/program';
 import { useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
@@ -88,7 +91,7 @@ function RuleCard({
     const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
     const keyword = rule.searchOption.keyword?.trim() || (rule.isTimeSpecification ? '時刻指定ルール' : 'キーワード指定なし');
     return (
-        <Card variant="outlined" sx={{ borderColor: selected ? 'primary.main' : 'divider', bgcolor: selected ? 'action.selected' : undefined }}>
+        <Card variant="outlined" sx={{ borderColor: selected ? 'primary.main' : undefined, bgcolor: selected ? 'action.selected' : undefined }}>
             <CardContent sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start', p: 2, '&:last-child': { pb: 2 } }} onClick={selecting ? onSelect : undefined}>
                 {selecting && <Checkbox checked={selected} onChange={onSelect} onClick={event => event.stopPropagation()} />}
                 <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -167,7 +170,7 @@ export function RulesPage(): ReactNode {
     const navigate = useNavigate();
     const location = useLocation();
     const [params, setParams] = useSearchParams();
-    const page = Math.max(1, Number(params.get('page')) || 1);
+    const page = parseListPage(params.get('page'));
     const [keywordInput, setKeywordInput] = useState(params.get('keyword') ?? '');
     const keyword = params.get('keyword') ?? '';
     const hasReserve = params.get('hasReserve') === 'true';
@@ -244,10 +247,7 @@ export function RulesPage(): ReactNode {
 
     useEffect(() => {
         const visibleIds = new Set(rules.data?.rules.map(rule => rule.id) ?? []);
-        setSelected(current => {
-            const next = new Set([...current].filter(id => visibleIds.has(id)));
-            return next.size === current.size ? current : next;
-        });
+        setSelected(current => reconcileSelection(current, visibleIds));
     }, [rules.data]);
 
     const refresh = async (): Promise<void> => {
@@ -374,7 +374,7 @@ export function RulesPage(): ReactNode {
                         <Tooltip title={hasReserve ? '予約なしも表示' : '予約有のみ表示'}>
                             <IconButton
                                 aria-label={hasReserve ? '予約なしも表示' : '予約有のみ表示'}
-                                color={hasReserve ? 'primary' : 'inherit'}
+                                data-page-header-selected={hasReserve ? 'primary' : undefined}
                                 onClick={() => updateParams({ hasReserve: !hasReserve })}
                                 sx={{ display: { xs: 'inline-flex', sm: 'none' } }}
                             >
@@ -394,7 +394,7 @@ export function RulesPage(): ReactNode {
                         <Tooltip title={selecting ? '選択を終了' : '選択'}>
                             <IconButton
                                 aria-label={selecting ? '選択を終了' : '選択'}
-                                color={selecting ? 'primary' : 'inherit'}
+                                data-page-header-selected={selecting ? 'primary' : undefined}
                                 onClick={() => {
                                     setSelecting(value => !value);
                                     setSelected(new Set());
@@ -539,7 +539,13 @@ export function RulesPage(): ReactNode {
                     </Fab>
                 </Tooltip>
             )}
-            <Dialog open={bulkDeleteConfirmOpen} onClose={() => !removeSelected.isPending && setBulkDeleteConfirmOpen(false)}>
+            <Dialog
+                open={bulkDeleteConfirmOpen}
+                onClose={() => !removeSelected.isPending && setBulkDeleteConfirmOpen(false)}
+                fullWidth
+                maxWidth="xs"
+                slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}
+            >
                 <DialogTitle>選択したルールを削除</DialogTitle>
                 <DialogContent>
                     <Typography>{visibleSelected.size}件のルールを削除します。</Typography>
@@ -564,7 +570,13 @@ export function RulesPage(): ReactNode {
                     </Button>
                 </DialogActions>
             </Dialog>
-            <Dialog open={deleteTarget !== null} onClose={() => !remove.isPending && setDeleteTarget(null)}>
+            <Dialog
+                open={deleteTarget !== null}
+                onClose={() => !remove.isPending && setDeleteTarget(null)}
+                fullWidth
+                maxWidth="xs"
+                slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}
+            >
                 <DialogTitle>ルールを削除</DialogTitle>
                 <DialogContent>
                     <Typography>{deleteTarget?.searchOption.keyword || '時刻指定ルール'}</Typography>

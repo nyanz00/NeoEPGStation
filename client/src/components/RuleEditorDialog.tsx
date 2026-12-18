@@ -26,7 +26,8 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { api } from '../core/api/queries';
 import { sortRuleEncodeChannels } from '../core/channels';
 import { useNotifications } from '../core/notifications/Notifications';
-import { secondsToTime, timeRuleRangeSeconds } from '../core/search/timeRule';
+import { buildReserveEncodeOption, buildReserveSaveOption } from '../core/reserveOptions';
+import { mergeTimeRuleConditions, secondsToTime, timeRuleRangeSeconds } from '../core/search/timeRule';
 import { useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
 import { useSettings } from '../core/storage/settings';
 import { useAppLayout } from './AppLayout';
@@ -86,7 +87,7 @@ interface RuleEditorDialogProps {
     rule?: Rule;
     bulkTargets?: BulkRuleTarget[];
     onClose: () => void;
-    onSaved?: () => void;
+    onSaved?: (userId: number) => void;
     onBulkSaved?: (result: BulkRuleSaveResult) => void;
 }
 
@@ -132,35 +133,6 @@ function initialState(rule: Rule | undefined, activeUser: ActiveUserId, settings
         encodeStartDelayMinutes: encodeStartDelayMinutes === 0 ? '' : encodeStartDelayMinutes.toString(10),
         copyKeywordToDirectory: rule === undefined && settings.isEnableCopyKeywordToDirectory,
     };
-}
-
-function buildSaveOption(state: RuleEditorState): ReserveSaveOption | undefined {
-    const option: ReserveSaveOption = {};
-    if (state.parentDirectoryName.length > 0) option.parentDirectoryName = state.parentDirectoryName;
-    if (state.directory.trim().length > 0) option.directory = state.directory.trim();
-    if (state.recordedFormat.trim().length > 0) option.recordedFormat = state.recordedFormat.trim();
-    return Object.keys(option).length === 0 ? undefined : option;
-}
-
-function buildEncodeOption(state: RuleEditorState): ReserveEncodedOption | undefined {
-    if (state.encodes.every(item => item.mode.length === 0)) return undefined;
-    const option: ReserveEncodedOption = {
-        isDeleteOriginalAfterEncode: state.deleteOriginal,
-        updateThumbnail: state.updateThumbnail,
-        startDelayMinutes: Number(state.encodeStartDelayMinutes),
-    };
-    state.encodes.forEach((item, offset) => {
-        if (item.mode.length === 0) return;
-        const index = (offset + 1) as 1 | 2 | 3;
-        option[`mode${index}`] = item.mode;
-        if (item.channelIds.length > 0) {
-            option[`channelIds${index}`] = item.channelIds;
-            if (item.channelIds.length === 1) option[`channelId${index}`] = item.channelIds[0];
-        }
-        if (item.parentDirectoryName.length > 0) option[`encodeParentDirectoryName${index}`] = item.parentDirectoryName;
-        if (item.directory.trim().length > 0) option[`directory${index}`] = item.directory.trim();
-    });
-    return option;
 }
 
 function applyBulkDirectoryDefaults(
@@ -274,6 +246,7 @@ export function RuleEditorDialog({
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const bulkMode = bulkTargets !== undefined;
+    const previousTimeConditions = rule?.isTimeSpecification ? rule.searchOption : undefined;
     const sortedChannels = sortRuleEncodeChannels(channels.data ?? [], priorityChannelIds, annictPriorityChannelIds);
 
     useEffect(() => {
@@ -294,6 +267,7 @@ export function RuleEditorDialog({
     const save = useMutation({
         mutationFn: async () => {
             if (typeof state.userId !== 'number') throw new Error('ルールを作成するユーザーを選択してください');
+            const userId = state.userId;
             const period = state.periodToAvoidDuplicate.length === 0 ? undefined : Number(state.periodToAvoidDuplicate);
             if (period !== undefined && (!Number.isFinite(period) || period < 0)) throw new Error('重複回避日数を正しく入力してください');
             const encodeStartDelayMinutes = Number(state.encodeStartDelayMinutes);
@@ -305,12 +279,9 @@ export function RuleEditorDialog({
                 if (state.timeName.trim().length === 0) throw new Error('番組名を入力してください');
                 if (state.timeChannelId === '') throw new Error('放送局を選択してください');
                 if (state.timeWeek === 0) throw new Error('曜日を1つ以上選択してください');
-                const { start, range } = timeRuleRangeSeconds(state.timeStart, state.timeEnd);
-                effectiveSearchOption = {
-                    keyword: state.timeName.trim(),
-                    channelIds: [state.timeChannelId],
-                    times: [{ start, range, week: state.timeWeek }],
-                };
+                const { start, range } = timeRuleRangeSeconds(state.timeStart, state.timeEnd, previousTimeConditions?.times?.[0]);
+                const conditions = mergeTimeRuleConditions(state.timeChannelId, { start, range, week: state.timeWeek }, previousTimeConditions);
+                effectiveSearchOption = { keyword: state.timeName.trim(), ...conditions };
             }
             const reserveOption = {
                 enable: state.enable,
@@ -318,16 +289,20 @@ export function RuleEditorDialog({
                 avoidDuplicate: state.avoidDuplicate,
                 periodToAvoidDuplicate: period,
             };
-            const commonSaveOption = buildSaveOption(state);
-            const commonEncodeOption = buildEncodeOption(state);
+            const commonSaveOption = buildReserveSaveOption(state);
+            const commonEncodeOption = buildReserveEncodeOption(state.encodes, {
+                deleteOriginal: state.deleteOriginal,
+                updateThumbnail: state.updateThumbnail,
+                startDelayMinutes: encodeStartDelayMinutes,
+            });
 
             if (bulkTargets !== undefined) {
                 if (bulkTargets.length === 0) throw new Error('追加する作品がありません');
                 const pageSize = 1000;
-                const firstPage = await api.getRules({ type: 'normal', userId: state.userId, offset: 0, limit: pageSize });
+                const firstPage = await api.getRules({ type: 'normal', userId, offset: 0, limit: pageSize });
                 const existingRules = [...firstPage.rules];
                 for (let offset = pageSize; offset < firstPage.total; offset += pageSize) {
-                    const page = await api.getRules({ type: 'normal', userId: state.userId, offset, limit: pageSize });
+                    const page = await api.getRules({ type: 'normal', userId, offset, limit: pageSize });
                     existingRules.push(...page.rules);
                 }
                 const existingAnnictIds = new Set(existingRules.flatMap(item => (item.annictId === undefined ? [] : [item.annictId])));
@@ -346,7 +321,7 @@ export function RuleEditorDialog({
                     const resolved = applyBulkDirectoryDefaults(commonSaveOption, commonEncodeOption, target.title, state.copyKeywordToDirectory);
                     const option: AddRuleOption = {
                         isTimeSpecification: false,
-                        userId: state.userId,
+                        userId,
                         searchOption: target.searchOption,
                         reserveOption,
                         saveOption: resolved.saveOption,
@@ -380,7 +355,7 @@ export function RuleEditorDialog({
 
             const option: AddRuleOption = {
                 isTimeSpecification: state.isTimeSpecification,
-                userId: state.userId,
+                userId,
                 searchOption: effectiveSearchOption,
                 reserveOption,
                 saveOption: commonSaveOption,
@@ -388,16 +363,17 @@ export function RuleEditorDialog({
             };
             if (rule !== undefined) {
                 const result = await api.updateRule(rule.id, option, settings.annictStopWatchingOnRuleDisable);
-                return { kind: 'single' as const, annictStatusError: result.annictStatusError, annictLinkError: result.annictLinkError };
+                return { kind: 'single' as const, userId, annictStatusError: result.annictStatusError, annictLinkError: result.annictLinkError };
             }
             const ruleId = await api.addRule(option);
-            if (annictId === undefined) return { kind: 'single' as const, annictStatusError: undefined, annictLinkError: undefined };
+            if (annictId === undefined) return { kind: 'single' as const, userId, annictStatusError: undefined, annictLinkError: undefined };
             try {
                 const linkResult = await api.linkAnnictRule(ruleId, annictId);
-                return { kind: 'single' as const, annictStatusError: linkResult.statusUpdateError, annictLinkError: undefined };
+                return { kind: 'single' as const, userId, annictStatusError: linkResult.statusUpdateError, annictLinkError: undefined };
             } catch (error) {
                 return {
                     kind: 'single' as const,
+                    userId,
                     annictStatusError: undefined,
                     annictLinkError: error instanceof Error ? error.message : 'Annict作品との関連付けに失敗しました',
                 };
@@ -424,7 +400,7 @@ export function RuleEditorDialog({
                 );
             }
             if (result.annictLinkError !== undefined) notify(`ルールは追加しましたが、Annict作品との関連付けに失敗しました: ${result.annictLinkError}`, 'warning');
-            onSaved?.();
+            onSaved?.(result.userId);
             onClose();
         },
         onError: error => notify(`ルールの保存に失敗しました: ${error.message}`, 'error'),
@@ -576,6 +552,11 @@ export function RuleEditorDialog({
                                         );
                                     })}
                                 </Stack>
+                                {((previousTimeConditions?.channelIds?.length ?? 0) > 1 || (previousTimeConditions?.times?.length ?? 0) > 1) && (
+                                    <Typography variant="caption" color="text.secondary">
+                                        このルールには複数の放送局・時間帯が登録されています。表示している先頭の条件を編集しても、その他の条件は保持されます。
+                                    </Typography>
+                                )}
                             </Stack>
                         )}
                         <FormControlLabel

@@ -1,3 +1,5 @@
+import type { ChannelId, RuleSearchOption, SearchTime } from '../../../../api';
+
 export function secondsToTime(value: number): string {
     const normalized = ((value % 86_400) + 86_400) % 86_400;
     return `${Math.floor(normalized / 3_600)
@@ -16,9 +18,31 @@ export function timeToSeconds(value: string): number {
     return hour * 3_600 + minute * 60;
 }
 
-export function timeRuleRangeSeconds(startValue: string, endValue: string): { start: number; range: number } {
-    const start = timeToSeconds(startValue);
-    const end = timeToSeconds(endValue);
-    if (end === start) throw new Error('開始時刻と終了時刻を変えてください');
+export function timeRuleRangeSeconds(startValue: string, endValue: string, previous?: SearchTime): { start: number; range: number } {
+    let start = timeToSeconds(startValue);
+    let end = timeToSeconds(endValue);
+    if (previous?.start !== undefined && previous.range !== undefined) {
+        const previousEnd = previous.start + previous.range;
+        const sameStart = startValue === secondsToTime(previous.start);
+        const sameEnd = endValue === secondsToTime(previousEnd);
+        // The editor displays minutes. Keep the stored precision of unchanged endpoints.
+        if (sameStart && sameEnd) return { start: previous.start, range: previous.range };
+        if (sameStart) start += previous.start % 60;
+        if (sameEnd) end += previousEnd % 60;
+    }
+    if (startValue === endValue) throw new Error('開始時刻と終了時刻を変えてください');
     return { start, range: end > start ? end - start : 86_400 - start + end };
+}
+
+export function mergeTimeRuleConditions(
+    channelId: ChannelId,
+    firstTime: { start: number; range: number; week: number },
+    previous?: Pick<RuleSearchOption, 'channelIds' | 'times'>,
+): Pick<RuleSearchOption, 'channelIds' | 'times'> {
+    const channelIds = previous?.channelIds ?? [];
+    const times = previous?.times ?? [];
+    return {
+        channelIds: Array.from(new Set([channelId, ...channelIds.slice(1)])),
+        times: [firstTime, ...times.slice(1)],
+    };
 }
