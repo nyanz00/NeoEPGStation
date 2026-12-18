@@ -20,18 +20,15 @@ import { api, type VideoAnalysisInfo } from '../core/api/queries';
 import { markRecordedAnnictEpisodeWatchedKeepalive } from '../core/api/annictEpisode';
 import { useNotifications } from '../core/notifications/Notifications';
 import { withBasePath } from '../core/path';
-import { getRecordedVideoDownloadRawURL, getRecordedVideoSchemeURL } from '../core/media/recorded';
+import { getRecordedVideoDownloadRawURL, getRecordedVideoSchemeURL, manualEncodeUnavailableReason } from '../core/media/recorded';
+import { formatBytes } from '../core/formatBytes';
 import type { ActiveUserId } from '../core/storage/activeUser';
 import { useSettings } from '../core/storage/settings';
 import { useViewerProfile } from '../core/storage/viewerProfile';
+import { deleteRecordedBulkTargets, type RecordedBulkDeleteResult, type RecordedBulkDeleteTarget } from '../core/media/recordedBulkDelete';
+import { RecordedDeleteResult } from './RecordedDeleteResult';
 import { UserSelector } from './UserSelector';
 import { dialogSurfacePaper, programDialogClose, programDialogPaper } from './programDialogStyles';
-
-function formatBytes(size: number): string {
-    if (size >= 1024 ** 3) return `${(size / 1024 ** 3).toFixed(2)} GB`;
-    if (size >= 1024 ** 2) return `${(size / 1024 ** 2).toFixed(1)} MB`;
-    return `${Math.max(0, Math.round(size / 1024))} KB`;
-}
 
 export function RecordedItemActions({
     item,
@@ -43,7 +40,7 @@ export function RecordedItemActions({
     onStop,
     onSubtitle,
     onChanged,
-    onDeleted,
+    onDeleted = onChanged,
     includeDownload = false,
     detailActionOrder = false,
 }: {
@@ -55,8 +52,8 @@ export function RecordedItemActions({
     onThumbnail?: () => void;
     onStop?: () => void;
     onSubtitle?: () => void;
-    onChanged: () => void;
-    onDeleted: () => void;
+    onChanged?: () => void;
+    onDeleted?: () => void;
     includeDownload?: boolean;
     detailActionOrder?: boolean;
 }): ReactNode {
@@ -73,7 +70,11 @@ export function RecordedItemActions({
     const [infoVideoId, setInfoVideoId] = useState<number | null>(null);
     const [selectedUserId, setSelectedUserId] = useState<ActiveUserId>(item.userId ?? null);
     const [deleteIds, setDeleteIds] = useState<Set<number>>(new Set());
+    const [deleteResult, setDeleteResult] = useState<RecordedBulkDeleteResult | null>(null);
     const files = useMemo(() => item.videoFiles ?? [], [item.videoFiles]);
+    const retryingFiles = (deleteResult?.fileResults.failed.length ?? 0) > 0;
+    const allFilesSelected = !retryingFiles && files.length > 0 && files.every(file => deleteIds.has(file.id));
+    const partialRecordingSelection = item.isRecording && deleteIds.size > 0 && !allFilesSelected;
     const info = useQuery({
         queryKey: ['video-info', infoVideoId],
         queryFn: () => api.getVideoInfo(infoVideoId!),
@@ -105,14 +106,17 @@ export function RecordedItemActions({
 
     const openDeleteDialog = (): void => {
         setDeleteIds(new Set(settings.deleteRecordedDefaultValue ? files.map(file => file.id) : []));
+        setDeleteResult(null);
         setDeleteOpen(true);
     };
+
+    const refreshListAndFilters = () => Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
 
     const protect = useMutation({
         mutationFn: () => (item.isProtected ? api.unprotectRecorded(item.id) : api.protectRecorded(item.id)),
         onSuccess: async () => {
             notify(item.isProtected ? '保護を解除しました。' : '録画を保護しました。', 'success');
-            onChanged();
+            onChanged?.();
             await queryClient.invalidateQueries({ queryKey: ['recorded'] });
         },
         onError: error => notify(`保護状態を変更できません: ${error.message}`, 'error'),
@@ -122,28 +126,34 @@ export function RecordedItemActions({
         onSuccess: async () => {
             setUserOpen(false);
             notify('ユーザーを変更しました。', 'success');
-            onChanged();
-            await Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
+            onChanged?.();
+            await refreshListAndFilters();
         },
         onError: error => notify(`ユーザーを変更できません: ${error.message}`, 'error'),
     });
     const deleteFiles = useMutation({
-        mutationFn: async () => {
-            if (deleteIds.size === files.length && files.length > 0) {
-                await api.deleteRecorded(item.id);
-                return true;
+        mutationFn: (target: RecordedBulkDeleteTarget) => deleteRecordedBulkTargets([target], api.deleteRecorded, api.deleteVideo),
+        onSuccess: async (result, target) => {
+            const succeeded = result.succeeded.includes(target.item.id);
+            if (succeeded) {
+                setDeleteOpen(false);
+                notify(`${item.name} を削除しました。`, 'success');
+                if (target.deleteRecording) onDeleted?.();
+                else onChanged?.();
+            } else {
+                setDeleteResult(result);
+                if (result.fileResults.failed.length > 0 || result.fileResults.unexecuted.length > 0) {
+                    setDeleteIds(new Set([...result.fileResults.failed, ...result.fileResults.unexecuted].map(entry => entry.videoFileId)));
+                }
+                onChanged?.();
             }
-            for (const id of deleteIds) await api.deleteVideo(id);
-            return false;
+            await refreshListAndFilters();
         },
-        onSuccess: async allDeleted => {
-            setDeleteOpen(false);
-            notify(`${item.name} を削除しました。`, 'success');
-            if (allDeleted) onDeleted();
-            else onChanged();
-            await Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
+        onError: async error => {
+            notify(error.message === 'RecordedFilesChanged' ? '録画ファイルの構成が変わりました。削除対象を確認してください。' : `削除に失敗しました: ${error.message}`, 'error');
+            onChanged?.();
+            await refreshListAndFilters();
         },
-        onError: error => notify(`削除に失敗しました: ${error.message}`, 'error'),
     });
     const closeThen = (action: () => void): void => {
         onClose();
@@ -191,7 +201,7 @@ export function RecordedItemActions({
                     <AccountCircleOutlined fontSize="small" sx={{ mr: 1.5 }} />
                     user
                 </MenuItem>
-                {!item.isRecording && (config.data?.encode.length ?? 0) > 0 && (
+                {config.data !== undefined && manualEncodeUnavailableReason(item.isRecording, config.data.encode) === undefined && (
                     <MenuItem onClick={() => closeThen(onEncode)}>
                         <SyncOutlined fontSize="small" sx={{ mr: 1.5 }} />
                         encode
@@ -249,7 +259,7 @@ export function RecordedItemActions({
                 onClose={() => !updateUser.isPending && setUserOpen(false)}
                 fullWidth
                 maxWidth="xs"
-                slotProps={{ paper: { sx: theme => ({ ...programDialogPaper(theme), bgcolor: '#191E23' }) } }}
+                slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}
             >
                 <DialogTitle sx={{ position: 'relative' }}>
                     ユーザー変更
@@ -294,6 +304,7 @@ export function RecordedItemActions({
                             <Box key={file.id} component="label" sx={{ display: 'flex', alignItems: 'center', minHeight: 44, overflowWrap: 'anywhere' }}>
                                 <Checkbox
                                     checked={deleteIds.has(file.id)}
+                                    disabled={deleteFiles.isPending}
                                     onChange={() =>
                                         setDeleteIds(current => {
                                             const next = new Set(current);
@@ -307,12 +318,19 @@ export function RecordedItemActions({
                             </Box>
                         ))}
                     </Stack>
+                    {partialRecordingSelection && <Typography variant="body2">個別にファイルを削除するには先に録画を停止してください。</Typography>}
+                    {deleteResult !== null && <RecordedDeleteResult result={deleteResult} />}
                 </DialogContent>
                 <DialogActions>
                     <Button color="inherit" variant="outlined" disabled={deleteFiles.isPending} onClick={() => setDeleteOpen(false)}>
                         キャンセル
                     </Button>
-                    <Button color="error" variant="contained" disabled={deleteIds.size === 0 || deleteFiles.isPending} onClick={() => deleteFiles.mutate()}>
+                    <Button
+                        color="error"
+                        variant="contained"
+                        disabled={deleteIds.size === 0 || partialRecordingSelection || deleteFiles.isPending}
+                        onClick={() => deleteFiles.mutate({ item, deleteRecording: allFilesSelected, videoFileIds: [...deleteIds] })}
+                    >
                         削除
                     </Button>
                 </DialogActions>
@@ -327,7 +345,6 @@ export function RecordedItemActions({
                     paper: {
                         sx: theme => ({
                             ...dialogSurfacePaper(theme),
-                            bgcolor: '#191E23',
                             width: { xs: 'calc(100% - 24px)', sm: 'calc(100% - 64px)' },
                             m: { xs: 1.5, sm: 4 },
                             maxHeight: 'calc(100dvh - 24px)',
@@ -378,7 +395,6 @@ export function RecordedItemActions({
                     paper: {
                         sx: theme => ({
                             ...programDialogPaper(theme),
-                            bgcolor: '#191E23',
                             '& .MuiDialogTitle-root': { ...programDialogPaper(theme)['& .MuiDialogTitle-root'], py: 1.5, pr: { xs: 2, sm: 3 } },
                             '& .MuiDialogActions-root': { ...programDialogPaper(theme)['& .MuiDialogActions-root'], py: 1 },
                         }),

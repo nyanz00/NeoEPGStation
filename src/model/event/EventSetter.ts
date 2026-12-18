@@ -169,7 +169,7 @@ export default class EventSetter implements IEventSetter {
         this.recordingEvent.setPrepRecordingFailed(async reserve => {
             this.ipc.notifyClient();
             // ルール再計算で予約が先に削除されていても、未処理の Promise rejection にしない。
-            await this.reservationManage.cancel(reserve.id, true);
+            await this.reservationManage.cancel(reserve.id, { ignoreNotFound: true });
             this.externalCommandManage.addRecordingPrepRecFailedCmd(reserve);
         });
 

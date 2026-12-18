@@ -70,6 +70,49 @@ function loadVideoAnalysis(acquire) {
     return loadTypeScript(absolutePath, { '../RecordedFileUse': { acquireRecordedFileUse: acquire } });
 }
 
+test('whole-record deletion compares file identities independently of display order', () => {
+    const { assertRecordedVideoFiles } = loadTypeScript(
+        path.resolve(__dirname, '../../src/model/recordedVideoFiles.ts'),
+        {},
+    );
+    const files = [{ id: 71 }, { id: 72 }];
+    assert.doesNotThrow(() => assertRecordedVideoFiles(files, [72, 71]));
+    assert.throws(() => assertRecordedVideoFiles(files, [71, 73]), { message: 'RecordedFilesChanged' });
+    assert.throws(() => assertRecordedVideoFiles(files, []), { message: 'RecordedFilesChanged' });
+    assert.doesNotThrow(() => assertRecordedVideoFiles([], []));
+    assert.doesNotThrow(() => assertRecordedVideoFiles(files, undefined));
+});
+
+test('whole-record deletion rechecks the selected files under the deletion lock', async () => {
+    const modelRoot = path.resolve(__dirname, '../../src/model');
+    const guard = loadTypeScript(path.join(modelRoot, 'recordedVideoFiles.ts'), {});
+    const events = [];
+    const RecordedManageModel = loadTypeScript(path.join(modelRoot, 'operator/recorded/RecordedManageModel.ts'), {
+        '../../recordedVideoFiles': guard,
+        '../../RecordedUseRegistry': {
+            recordedUseRegistry: {
+                tryBeginDeletion: () => {
+                    events.push('lock');
+                    return 'lock-token';
+                },
+                endDeletion: token => events.push(token),
+            },
+        },
+    });
+    const model = Object.create(RecordedManageModel.prototype);
+    const original = { id: 31, videoFiles: [{ id: 71 }] };
+    const updated = { ...original, videoFiles: [...original.videoFiles, { id: 72 }] };
+    const reads = [original, updated];
+    model.recordedDB = { findId: async () => reads.shift() };
+    model.dbOperator = { getConnection: async () => ({ getRepository: () => ({ find: async () => [] }) }) };
+    model.log = { system: { info() {} } };
+    model.videoUtil = { getFullFilePathFromId: () => assert.fail('no video file should be touched') };
+
+    await assert.rejects(model.delete(31, false, [71]), { message: 'RecordedFilesChanged' });
+    assert.deepEqual(events, ['lock', 'lock-token']);
+    assert.equal(reads.length, 0);
+});
+
 test('thumbnail creation holds its lease through the protected work and releases afterward', async () => {
     const use = acquireTracker();
     const ThumbnailManageModel = loadThumbnail(use.acquire);

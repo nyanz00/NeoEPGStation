@@ -198,12 +198,13 @@ export default class IPCClient implements IIPCClient {
                     },
                 });
             },
-            cancel: (reserveId: apid.ReserveId) => {
+            cancel: (reserveId, options) => {
                 return this.send({
                     model: ModelName.reserveation,
                     func: ReserveationFunctions.cancel,
                     args: {
                         reserveId: reserveId,
+                        options,
                     },
                 });
             },
@@ -249,7 +250,7 @@ export default class IPCClient implements IIPCClient {
      */
     private setRecorded(): void {
         this.recorded = {
-            delete: (recordedId: apid.RecordedId) => {
+            delete: (recordedId: apid.RecordedId, expectedVideoFileIds?: apid.VideoFileId[]) => {
                 this.log.system.info(`delete recorded by ipc: ${recordedId}`);
 
                 return this.send({
@@ -257,6 +258,7 @@ export default class IPCClient implements IIPCClient {
                     func: RecordedFunctions.delete,
                     args: {
                         recordedId: recordedId,
+                        expectedVideoFileIds,
                     },
                 });
             },

@@ -60,10 +60,13 @@ import { ChannelSelector } from '../components/ChannelSelector';
 import { DateTextInput } from '../components/DateTimeInput';
 import { RecordedDropInfo } from '../components/RecordedDropInfo';
 import { RecordedItemActions } from '../components/RecordedItemActions';
+import { RecordedDeleteResult } from '../components/RecordedDeleteResult';
 import { RecordedBulkEncodeDialog } from '../components/RecordedBulkEncodeDialog';
 import { MulticastIcon } from '../components/icons/MulticastIcon';
 import { UserSelector } from '../components/UserSelector';
 import { VueCompatiblePagination } from '../components/VueCompatiblePagination';
+import { parseListPage } from '../core/pagination/extendedPagination';
+import { formatBytes } from '../core/formatBytes';
 import { programDialogClose, programDialogFields, programDialogPaper } from '../components/programDialogStyles';
 import { api } from '../core/api/queries';
 import { createRecordedRelatedSearchOption } from '../core/media/recorded';
@@ -73,13 +76,14 @@ import {
     deleteRecordedBulkTargets,
     getRecordedDeleteFileNames,
     type RecordedBulkDeleteOption,
+    type RecordedBulkDeleteResult,
     type RecordedBulkDeleteTarget,
 } from '../core/media/recordedBulkDelete';
 import { useNotifications } from '../core/notifications/Notifications';
 import { withBasePath } from '../core/path';
 import { formatProgramTime, genreNames, programDuration } from '../core/program';
 import type { ActiveUserId } from '../core/storage/activeUser';
-import { loadAddEncodeSettings, saveAddEncodeSettings } from '../core/storage/encode';
+import { useManualEncodeSettings } from '../core/storage/useManualEncodeSettings';
 import { useSettings } from '../core/storage/settings';
 
 interface RecordedFilters {
@@ -127,17 +131,6 @@ function formatElapsedTime(totalSeconds: number): string {
     const minutes = Math.floor((totalSeconds % 3600) / 60);
     const seconds = totalSeconds % 60;
     return [hours, minutes, seconds].map(value => String(value).padStart(2, '0')).join(':');
-}
-
-function formatFileSize(size: number): string {
-    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-    let unitIndex = 0;
-    let value = Math.max(0, size);
-    while (value >= 1000 && unitIndex < units.length - 1) {
-        value /= 1024;
-        unitIndex++;
-    }
-    return `${value.toFixed(1)}${units[unitIndex]}`;
 }
 
 interface RecordedReturnPosition {
@@ -456,8 +449,6 @@ function RecordedCard({
     onStop,
     onSelect,
     onSearch,
-    onChanged,
-    onDeleted,
 }: {
     item: RecordedItem;
     channel: string;
@@ -472,8 +463,6 @@ function RecordedCard({
     onStop: () => void;
     onSelect: () => void;
     onSearch: () => void;
-    onChanged: () => void;
-    onDeleted: () => void;
 }): ReactNode {
     const [anchor, setAnchor] = useState<HTMLElement | null>(null);
     const thumbnail = item.thumbnails?.[0];
@@ -518,7 +507,21 @@ function RecordedCard({
                     fadeIn={fadeThumbnail}
                     failed={failedThumbnail}
                 />
-                {editMode && <Checkbox checked={selected} sx={{ position: 'absolute', top: 2, left: 2, bgcolor: 'rgba(0,0,0,.45)' }} />}
+                {editMode && (
+                    <Checkbox
+                        checked={selected}
+                        sx={{
+                            position: 'absolute',
+                            top: 2,
+                            left: 2,
+                            color: 'common.white',
+                            bgcolor: 'rgba(0,0,0,.68)',
+                            '&.Mui-checked': { color: 'common.white' },
+                            '&:hover': { bgcolor: 'rgba(0,0,0,.82)' },
+                            '&.Mui-focusVisible': { outline: '2px solid white', outlineOffset: -2 },
+                        }}
+                    />
+                )}
             </Box>
             <Box sx={{ p: 1, flex: 1, minWidth: 0, alignSelf: { xs: 'center', sm: 'auto' } }} onClick={clickCard}>
                 <Stack direction="row" spacing={0.25} sx={{ alignItems: 'center' }}>
@@ -561,8 +564,6 @@ function RecordedCard({
                 onSearch={onSearch}
                 onEncode={onEncode}
                 onStop={item.isEncoding ? onStop : undefined}
-                onChanged={onChanged}
-                onDeleted={onDeleted}
             />
         </Card>
     );
@@ -580,8 +581,6 @@ function RecordedTableRow({
     onStop,
     onSelect,
     onSearch,
-    onChanged,
-    onDeleted,
 }: {
     item: RecordedItem;
     channel: string;
@@ -594,8 +593,6 @@ function RecordedTableRow({
     onStop: () => void;
     onSelect: () => void;
     onSearch: () => void;
-    onChanged: () => void;
-    onDeleted: () => void;
 }): ReactNode {
     const [anchor, setAnchor] = useState<HTMLElement | null>(null);
     return (
@@ -639,42 +636,39 @@ function RecordedTableRow({
                     onSearch={onSearch}
                     onEncode={onEncode}
                     onStop={item.isEncoding ? onStop : undefined}
-                    onChanged={onChanged}
-                    onDeleted={onDeleted}
                 />
             </TableCell>
         </TableRow>
     );
 }
 
-function RecordedEncodeDialog({ item, onClose, onChanged }: { item: RecordedItem | null; onClose: () => void; onChanged: () => void }): ReactNode {
+function RecordedEncodeDialog({ item, onClose }: { item: RecordedItem | null; onClose: () => void }): ReactNode {
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
-    const [initialSettings] = useState(loadAddEncodeSettings);
     const [sourceVideoFileId, setSourceVideoFileId] = useState<VideoFileId | ''>('');
-    const [mode, setMode] = useState(initialSettings.encodeMode ?? '');
-    const [sameDirectory, setSameDirectory] = useState(initialSettings.isSaveSameDirectory);
-    const [parentDir, setParentDir] = useState(initialSettings.parentDirectory ?? '');
     const [directory, setDirectory] = useState('');
-    const [removeOriginal, setRemoveOriginal] = useState(initialSettings.removeOriginal);
-    const [updateThumbnail, setUpdateThumbnail] = useState(initialSettings.updateThumbnail);
+    const {
+        mode,
+        setMode,
+        sameDirectory,
+        setSameDirectory,
+        parentDir,
+        setParentDir,
+        removeOriginal,
+        setRemoveOriginal,
+        updateThumbnail,
+        setUpdateThumbnail,
+        persist,
+        buildOption,
+    } = useManualEncodeSettings(config.data);
     const files = item?.videoFiles ?? [];
     const sourceVideoFileExists = sourceVideoFileId !== '' && files.some(video => video.id === sourceVideoFileId);
     const canEncode = item !== null && sourceVideoFileExists && mode.length > 0 && (sameDirectory || parentDir.length > 0);
 
-    const persistSettings = (): void => {
-        saveAddEncodeSettings({
-            encodeMode: mode.length > 0 ? mode : null,
-            parentDirectory: parentDir.length > 0 ? parentDir : null,
-            isSaveSameDirectory: sameDirectory,
-            removeOriginal,
-            updateThumbnail,
-        });
-    };
     const close = (): void => {
         if (addEncode.isPending) return;
-        persistSettings();
+        persist();
         onClose();
     };
     const addEncode = useMutation({
@@ -685,10 +679,9 @@ function RecordedEncodeDialog({ item, onClose, onChanged }: { item: RecordedItem
             return api.addManualEncode(option);
         },
         onSuccess: async () => {
-            persistSettings();
+            persist();
             onClose();
             notify('エンコードキューに追加しました。', 'success');
-            onChanged();
             await Promise.all([queryClient.invalidateQueries({ queryKey: ['encode'] }), queryClient.invalidateQueries({ queryKey: ['recorded'] })]);
         },
         onError: error => notify(`エンコードを追加できません: ${error.message}`, 'error'),
@@ -703,13 +696,6 @@ function RecordedEncodeDialog({ item, onClose, onChanged }: { item: RecordedItem
         if (item === null) return;
         setDirectory('');
     }, [item?.id]);
-    useEffect(() => {
-        const data = config.data;
-        if (data === undefined) return;
-        setMode(current => (data.encode.includes(current) ? current : (data.encode[0] ?? '')));
-        setParentDir(current => (data.recorded.includes(current) ? current : (data.recorded[0] ?? '')));
-    }, [config.data]);
-
     return (
         <Dialog
             open={item !== null}
@@ -788,19 +774,7 @@ function RecordedEncodeDialog({ item, onClose, onChanged }: { item: RecordedItem
                     disabled={!canEncode || addEncode.isPending}
                     onClick={() => {
                         if (item === null || !sourceVideoFileExists) return;
-                        const option: AddManualEncodeProgramOption = {
-                            recordedId: item.id,
-                            sourceVideoFileId,
-                            mode,
-                            removeOriginal,
-                            updateThumbnail,
-                            isSaveSameDirectory: sameDirectory,
-                        };
-                        if (!sameDirectory) {
-                            option.parentDir = parentDir;
-                            if (directory.trim().length > 0) option.directory = directory.trim();
-                        }
-                        addEncode.mutate(option);
+                        addEncode.mutate(buildOption(item.id, sourceVideoFileId, directory));
                     }}
                 >
                     追加
@@ -818,7 +792,7 @@ export function RecordedPage(): ReactNode {
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const mobile = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'));
-    const initialPage = Number(searchParams.get('page'));
+    const routePage = parseListPage(searchParams.get('page'));
     const initialUserId = searchParams.get('userId');
     const initialFocus = Number(searchParams.get('focus'));
     const currentListUrl = `${location.pathname}${location.search}`;
@@ -829,7 +803,7 @@ export function RecordedPage(): ReactNode {
     const [userId, setUserId] = useState<ActiveUserId>(
         initialUserId === 'master' ? 'master' : Number.isSafeInteger(Number(initialUserId)) && Number(initialUserId) > 0 ? Number(initialUserId) : null,
     );
-    const [page, setPage] = useState(Number.isSafeInteger(initialPage) && initialPage > 0 ? initialPage : 1);
+    const [page, setPage] = useState(routePage);
     const [focusedRecordedId, setFocusedRecordedId] = useState<number | null>(
         Number.isSafeInteger(initialFocus) && initialFocus > 0 ? initialFocus : (savedReturnPosition?.recordedId ?? null),
     );
@@ -846,7 +820,8 @@ export function RecordedPage(): ReactNode {
     const [mainMenuAnchor, setMainMenuAnchor] = useState<HTMLElement | null>(null);
     const [editMode, setEditMode] = useState(false);
     const [selected, setSelected] = useState<Set<number>>(new Set());
-    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [deleteRecords, setDeleteRecords] = useState<RecordedItem[] | null>(null);
+    const [deleteResult, setDeleteResult] = useState<RecordedBulkDeleteResult | null>(null);
     const [deleteOption, setDeleteOption] = useState<RecordedBulkDeleteOption>('all');
     const [deleteFileNames, setDeleteFileNames] = useState<string[]>([]);
     const deleteBusy = useRef(false);
@@ -897,8 +872,7 @@ export function RecordedPage(): ReactNode {
     // the address bar (for example page 24 becoming page 4 after Back).
     useEffect(() => {
         const params = new URLSearchParams(location.search);
-        const nextPageValue = Number(params.get('page'));
-        const nextPage = Number.isSafeInteger(nextPageValue) && nextPageValue > 0 ? nextPageValue : 1;
+        const nextPage = parseListPage(params.get('page'));
         const nextUserIdValue = params.get('userId');
         const nextUserId: ActiveUserId =
             nextUserIdValue === 'master' ? 'master' : Number.isSafeInteger(Number(nextUserIdValue)) && Number(nextUserIdValue) > 0 ? Number(nextUserIdValue) : null;
@@ -953,15 +927,17 @@ export function RecordedPage(): ReactNode {
         [navigateRecordedQuery, searchParams],
     );
     const onUserChange = useCallback(
-        (value: ActiveUserId) => {
+        (value: ActiveUserId, source: 'initialization' | 'selection') => {
             setUserId(value);
-            setPage(1);
             const next = new URLSearchParams(searchParams);
-            next.delete('page');
+            if (source === 'selection') {
+                setPage(1);
+                next.delete('page');
+            }
             if (value === null) next.delete('userId');
             else next.set('userId', value.toString());
             // UserSelector initializes itself after its users query resolves;
-            // replacing avoids an extra history entry for that initialization.
+            // preserve pagination for that initialization and avoid an extra history entry.
             navigateRecordedQuery(next, true);
         },
         [navigateRecordedQuery, searchParams],
@@ -1001,8 +977,6 @@ export function RecordedPage(): ReactNode {
         return options;
     }, [ruleKeywords.data, selectedRule.data]);
     const requestOption = createRecordedRequestOption(filters, page, userId, settings);
-    const routePageValue = Number(searchParams.get('page'));
-    const routePage = Number.isSafeInteger(routePageValue) && routePageValue > 0 ? routePageValue : 1;
     const routeUserIdValue = searchParams.get('userId');
     const routeUserId: ActiveUserId =
         routeUserIdValue === 'master' ? 'master' : Number.isSafeInteger(Number(routeUserIdValue)) && Number(routeUserIdValue) > 0 ? Number(routeUserIdValue) : null;
@@ -1051,6 +1025,7 @@ export function RecordedPage(): ReactNode {
         };
     }, [recordedListUrlKey, records.data, records.isError, records.isSuccess, requestMatchesRoute]);
     const isRecordedListVisible = visibleRecordedListKey === recordedListUrlKey && requestMatchesRoute && (records.isPending || records.isSuccess || records.isError);
+    useEffect(() => setDeleteResult(null), [recordedListUrlKey]);
     const subDirectories = useQuery({
         queryKey: ['recorded-sub-directories'],
         queryFn: api.getRecordedSubDirectories,
@@ -1100,17 +1075,12 @@ export function RecordedPage(): ReactNode {
     const deleteSelected = useMutation({
         mutationFn: (targets: RecordedBulkDeleteTarget[]) => deleteRecordedBulkTargets(targets, api.deleteRecorded, api.deleteVideo),
         onSuccess: async result => {
-            setDeleteOpen(false);
+            setDeleteRecords(null);
+            setDeleteResult(result.failed.length > 0 ? result : null);
             setSelected(new Set(result.failed.map(entry => entry.item.id)));
             setEditMode(result.failed.length > 0);
             if (result.succeeded.length > 0) notify(`${result.succeeded.length}件の削除処理が完了しました。`, 'success');
-            if (result.failed.length > 0) {
-                const detail = result.failed
-                    .slice(0, 3)
-                    .map(entry => `${entry.item.name}: ${entry.error}`)
-                    .join(' / ');
-                notify(`${result.failed.length}件を削除できませんでした: ${detail}`, 'error');
-            }
+            if (result.failed.length > 0) notify(`${result.failed.length}件の録画で削除に失敗しました。`, 'error');
             await Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
         },
         onError: async error => {
@@ -1159,7 +1129,7 @@ export function RecordedPage(): ReactNode {
             const deletedFileCount = result.deletedRecordedFileCount + result.deletedDropLogFileCount + result.deletedThumbnailFileCount;
             const removedDbCount = result.removedMissingVideoFileCount + result.removedMissingDropLogFileCount + result.removedMissingThumbnailFileCount;
             notify(`クリーンアップ完了: ファイル${deletedFileCount}件, DB${removedDbCount}件`, 'success');
-            await queryClient.invalidateQueries({ queryKey: ['recorded'] });
+            await Promise.all([queryClient.invalidateQueries({ queryKey: ['recorded'] }), queryClient.invalidateQueries({ queryKey: ['recorded-options'] })]);
         },
         onError: error => notify(`クリーンアップに失敗しました: ${error.message}`, 'error'),
     });
@@ -1208,8 +1178,8 @@ export function RecordedPage(): ReactNode {
     );
     const totalPages = Math.max(1, Math.ceil((records.data?.total ?? 0) / settings.recordedLength));
     const selectedRecords = records.data?.records.filter(item => selected.has(item.id)) ?? [];
-    const deleteFileOptions = getRecordedDeleteFileNames(selectedRecords);
-    const deleteTargets = createRecordedBulkDeleteTargets(selectedRecords, deleteOption, deleteFileNames);
+    const deleteFileOptions = getRecordedDeleteFileNames(deleteRecords ?? []);
+    const deleteTargets = createRecordedBulkDeleteTargets(deleteRecords ?? [], deleteOption, deleteFileNames);
     const selectedSize = selectedRecords.reduce((total, item) => total + (item.videoFiles?.reduce((subtotal, videoFile) => subtotal + videoFile.size, 0) ?? 0), 0);
     const hasEncodingSelection = selectedRecords.some(item => item.isEncoding);
     const currentRecordIds = records.data?.records.map(item => item.id) ?? [];
@@ -1284,7 +1254,7 @@ export function RecordedPage(): ReactNode {
     return (
         <>
             <PageHeader
-                title={editMode ? `${selectedRecords.length} 件選択 (${formatFileSize(selectedSize)})` : '録画済み'}
+                title={editMode ? `${selectedRecords.length} 件選択 (${formatBytes(selectedSize)})` : '録画済み'}
                 actions={
                     editMode ? (
                         <Stack direction="row" spacing={0.5}>
@@ -1344,9 +1314,11 @@ export function RecordedPage(): ReactNode {
                                         disabled={selectedRecords.length === 0}
                                         onClick={() => {
                                             if (deleteBusy.current) return;
-                                            setDeleteOption('all');
-                                            setDeleteFileNames([]);
-                                            setDeleteOpen(true);
+                                            if (deleteResult === null) {
+                                                setDeleteOption('all');
+                                                setDeleteFileNames([]);
+                                            }
+                                            setDeleteRecords(selectedRecords);
                                         }}
                                     >
                                         <DeleteOutlineOutlined />
@@ -1356,6 +1328,7 @@ export function RecordedPage(): ReactNode {
                             <Tooltip title="編集を終了">
                                 <IconButton
                                     onClick={() => {
+                                        setDeleteResult(null);
                                         setEditMode(false);
                                         setSelected(new Set());
                                     }}
@@ -1390,6 +1363,7 @@ export function RecordedPage(): ReactNode {
                     )
                 }
             />
+            {editMode && <RecordedDeleteResult result={deleteResult} />}
             <Menu
                 anchorEl={mainMenuAnchor}
                 open={mainMenuAnchor !== null}
@@ -1401,6 +1375,7 @@ export function RecordedPage(): ReactNode {
                     onClick={() => {
                         setMainMenuAnchor(null);
                         setEditMode(true);
+                        setDeleteResult(null);
                     }}
                 >
                     <EditOutlined sx={{ mr: 1.5 }} />
@@ -1438,15 +1413,18 @@ export function RecordedPage(): ReactNode {
                     },
                 }}
             >
+                {records.isError && (
+                    <Alert severity={records.data === undefined ? 'error' : 'warning'} action={<Button onClick={() => void records.refetch()}>再試行</Button>}>
+                        {records.data === undefined
+                            ? `録画済み情報を取得できません: ${records.error.message}`
+                            : '録画済み情報を更新できなかったため、取得済みの一覧を表示しています。'}
+                    </Alert>
+                )}
                 {records.isPending ? (
                     <Box sx={{ py: 8, textAlign: 'center' }}>
                         <CircularProgress />
                     </Box>
-                ) : records.error !== null ? (
-                    <Typography color="error" sx={{ p: 2 }}>
-                        録画済み情報を取得できません: {records.error.message}
-                    </Typography>
-                ) : records.data.records.length === 0 ? (
+                ) : records.data === undefined ? null : records.data.records.length === 0 ? (
                     <Typography color="text.secondary" sx={{ py: 8, textAlign: 'center' }}>
                         録画済み番組はありません。
                     </Typography>
@@ -1478,13 +1456,6 @@ export function RecordedPage(): ReactNode {
                                         onSearch={() => {
                                             const option = createRecordedRelatedSearchOption(item);
                                             applyFilters({ ...emptyFilters, keyword: option.keyword ?? '', ruleId: option.ruleId ?? '' });
-                                        }}
-                                        onChanged={() => void queryClient.invalidateQueries({ queryKey: ['recorded'] })}
-                                        onDeleted={() => {
-                                            void Promise.all([
-                                                queryClient.invalidateQueries({ queryKey: ['recorded'] }),
-                                                queryClient.invalidateQueries({ queryKey: ['recorded-options'] }),
-                                            ]);
                                         }}
                                     />
                                 ))}
@@ -1519,13 +1490,6 @@ export function RecordedPage(): ReactNode {
                                     const option = createRecordedRelatedSearchOption(item);
                                     applyFilters({ ...emptyFilters, keyword: option.keyword ?? '', ruleId: option.ruleId ?? '' });
                                 }}
-                                onChanged={() => void queryClient.invalidateQueries({ queryKey: ['recorded'] })}
-                                onDeleted={() => {
-                                    void Promise.all([
-                                        queryClient.invalidateQueries({ queryKey: ['recorded'] }),
-                                        queryClient.invalidateQueries({ queryKey: ['recorded-options'] }),
-                                    ]);
-                                }}
                             />
                         ))}
                     </Box>
@@ -1533,7 +1497,7 @@ export function RecordedPage(): ReactNode {
                 {!editMode && totalPages > 1 && <VueCompatiblePagination count={totalPages} page={page} onChange={(_event, value) => changePage(value)} sx={{ my: 2 }} />}
             </Box>
 
-            <RecordedEncodeDialog item={encodeTarget} onClose={() => setEncodeTarget(null)} onChanged={() => void queryClient.invalidateQueries({ queryKey: ['recorded'] })} />
+            <RecordedEncodeDialog item={encodeTarget} onClose={() => setEncodeTarget(null)} />
             {bulkEncodeTargets !== null && <RecordedBulkEncodeDialog items={bulkEncodeTargets} onClose={() => setBulkEncodeTargets(null)} onCompleted={onBulkEncodeCompleted} />}
             <Dialog
                 open={bulkActionsOpen}
@@ -1915,7 +1879,7 @@ export function RecordedPage(): ReactNode {
                 onClose={() => !bulkUpdateUser.isPending && setBulkUserOpen(false)}
                 maxWidth="xs"
                 fullWidth
-                slotProps={{ paper: { sx: theme => ({ ...programDialogPaper(theme), bgcolor: '#191E23' }) } }}
+                slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}
             >
                 <DialogTitle sx={{ position: 'relative' }}>
                     ユーザーを一括変更
@@ -1948,7 +1912,7 @@ export function RecordedPage(): ReactNode {
                 onClose={() => !moveSelected.isPending && setMoveOpen(false)}
                 maxWidth="sm"
                 fullWidth
-                slotProps={{ paper: { sx: theme => ({ ...programDialogPaper(theme), bgcolor: '#191E23' }) } }}
+                slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}
             >
                 <DialogTitle sx={{ position: 'relative' }}>
                     サブディレクトリへ一括移動
@@ -1997,17 +1961,17 @@ export function RecordedPage(): ReactNode {
             </Dialog>
 
             <Dialog
-                open={deleteOpen}
-                onClose={() => !deleteBusy.current && setDeleteOpen(false)}
+                open={deleteRecords !== null}
+                onClose={() => !deleteBusy.current && setDeleteRecords(null)}
                 maxWidth="xs"
                 fullWidth
                 aria-labelledby="recorded-bulk-delete-title"
-                slotProps={{ paper: { sx: theme => ({ ...programDialogPaper(theme), bgcolor: '#191E23' }) } }}
+                slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}
             >
                 <DialogTitle id="recorded-bulk-delete-title">録画を削除</DialogTitle>
                 <DialogContent dividers sx={{ px: { xs: 2, sm: 3 }, py: 2, bgcolor: 'action.hover' }}>
                     <Typography variant="body2" sx={{ mb: 2 }}>
-                        選択した {selectedRecords.length} 件から削除するファイルを選択してください。
+                        選択した {deleteRecords?.length ?? 0} 件から削除するファイルを選択してください。
                     </Typography>
                     <FormControl fullWidth disabled={deleteSelected.isPending}>
                         <InputLabel>削除対象</InputLabel>
@@ -2040,7 +2004,7 @@ export function RecordedPage(): ReactNode {
                     )}
                 </DialogContent>
                 <DialogActions>
-                    <Button color="inherit" variant="outlined" disabled={deleteSelected.isPending} onClick={() => !deleteBusy.current && setDeleteOpen(false)}>
+                    <Button color="inherit" variant="outlined" disabled={deleteSelected.isPending} onClick={() => !deleteBusy.current && setDeleteRecords(null)}>
                         キャンセル
                     </Button>
                     <Button
@@ -2067,7 +2031,7 @@ export function RecordedPage(): ReactNode {
                 fullWidth
                 scroll="paper"
                 aria-labelledby="cleanup-dialog-title"
-                slotProps={{ paper: { sx: theme => ({ ...programDialogPaper(theme), bgcolor: '#191E23' }) } }}
+                slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}
             >
                 <DialogTitle id="cleanup-dialog-title">クリーンアップ</DialogTitle>
                 <IconButton aria-label="閉じる" disabled={createCleanupPlan.isPending || executeCleanup.isPending} onClick={() => setCleanupOpen(false)} sx={programDialogClose}>
@@ -2165,7 +2129,7 @@ export function RecordedPage(): ReactNode {
                 maxWidth="xs"
                 fullWidth
                 aria-labelledby="cleanup-confirm-dialog-title"
-                slotProps={{ paper: { sx: theme => ({ ...programDialogPaper(theme), bgcolor: '#191E23' }) } }}
+                slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}
             >
                 <DialogTitle id="cleanup-confirm-dialog-title">クリーンアップ最終確認</DialogTitle>
                 <IconButton aria-label="閉じる" onClick={() => setCleanupConfirmOpen(false)} sx={programDialogClose}>

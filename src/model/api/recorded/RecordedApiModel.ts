@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import { inject, injectable } from 'inversify';
 import { recordedUseClient } from '../../RecordedUseClient.js';
+import { assertRecordedVideoFiles } from '../../recordedVideoFiles.js';
 import * as path from 'path';
 import * as apid from '../../../../api.js';
 import VideoFile from '../../../db/entities/VideoFile.js';
@@ -193,7 +194,7 @@ export default class RecordedApiModel implements IRecordedApiModel {
      * @param recordedId: ReserveId
      * @return Promise<void>
      */
-    public async delete(recordedId: apid.RecordedId): Promise<void> {
+    public async delete(recordedId: apid.RecordedId, expectedVideoFileIds?: apid.VideoFileId[]): Promise<void> {
         const recorded = await this.recordedDB.findId(recordedId);
         if (recorded === null) {
             throw new Error('RecordedIdIsNotFound');
@@ -202,10 +203,11 @@ export default class RecordedApiModel implements IRecordedApiModel {
             throw new Error('RecordedIsProtected');
         }
 
+        assertRecordedVideoFiles(recorded.videoFiles, expectedVideoFileIds);
         return this.encodeManage.withRecordedDeletion(recordedId, async () => {
             await recordedUseClient.stopUses(recordedId);
             if ((await this.recordedDB.findId(recordedId)) === null) return;
-            await this.ipc.recorded.delete(recordedId);
+            await this.ipc.recorded.delete(recordedId, expectedVideoFileIds);
         });
     }
 
