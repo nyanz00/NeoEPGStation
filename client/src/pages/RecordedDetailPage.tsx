@@ -36,19 +36,28 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AddManualEncodeProgramOption, AnnictRecordedEpisodeInfo, RecordedItem, VideoFile, VideoFileId } from '../../../api';
 import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { parsePath, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { LinkifiedProgramText } from '../components/LinkifiedProgramText';
 import { RecordedItemActions } from '../components/RecordedItemActions';
 import { RecordedSelectStreamDialog } from '../components/RecordedSelectStreamDialog';
 import { api } from '../core/api/queries';
 import { markRecordedAnnictEpisodeWatchedKeepalive } from '../core/api/annictEpisode';
-import { useAppBack } from '../core/navigation';
+import { recordedDetailQueryOptions } from '../core/api/recordedDetail';
+import { appBackLabel, useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
+import { formatBytes } from '../core/formatBytes';
 import { withBasePath } from '../core/path';
-import { createRecordedRelatedSearchOption, getRecordedVideoPlaylistURL, getRecordedVideoSchemeURL, loadKodiHost, saveKodiHost } from '../core/media/recorded';
+import {
+    createRecordedRelatedSearchOption,
+    getRecordedVideoPlaylistURL,
+    getRecordedVideoSchemeURL,
+    loadKodiHost,
+    manualEncodeUnavailableReason,
+    saveKodiHost,
+} from '../core/media/recorded';
 import { formatProgramDate, formatProgramTime, programDuration, programGenrePathLabels } from '../core/program';
-import { loadAddEncodeSettings, saveAddEncodeSettings } from '../core/storage/encode';
+import { useManualEncodeSettings } from '../core/storage/useManualEncodeSettings';
 import { useSettings } from '../core/storage/settings';
 import { useViewerProfile } from '../core/storage/viewerProfile';
 
@@ -99,12 +108,6 @@ function VideoActionButton({
             </Popover>
         </>
     );
-}
-
-function formatBytes(size: number): string {
-    if (size >= 1024 ** 3) return `${(size / 1024 ** 3).toFixed(2)} GB`;
-    if (size >= 1024 ** 2) return `${(size / 1024 ** 2).toFixed(1)} MB`;
-    return `${Math.max(0, Math.round(size / 1024))} KB`;
 }
 
 function annictPendingMessage(reason: string | undefined): string {
@@ -336,12 +339,11 @@ export function RecordedDetailPage(): ReactNode {
     const location = useLocation();
     const navigate = useNavigate();
     const goBack = useAppBack('/recorded');
-    const backTooltip = (location.state as { fromWatchHistory?: boolean } | null)?.fromWatchHistory === true ? '視聴履歴に戻る' : '録画済みに戻る';
+    const backTooltip = appBackLabel(location.state, '/recorded');
     const settings = useSettings();
     const viewerProfile = useViewerProfile();
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
-    const [initialEncodeSettings] = useState(loadAddEncodeSettings);
     const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
     const [encodeOpen, setEncodeOpen] = useState(false);
     const [thumbnailOpen, setThumbnailOpen] = useState(false);
@@ -353,33 +355,28 @@ export function RecordedDetailPage(): ReactNode {
     const [dropLogText, setDropLogText] = useState('');
     const [dropLogLoading, setDropLogLoading] = useState(false);
     const [sourceVideoFileId, setSourceVideoFileId] = useState<VideoFileId | ''>('');
-    const [mode, setMode] = useState(initialEncodeSettings.encodeMode ?? '');
-    const [sameDirectory, setSameDirectory] = useState(initialEncodeSettings.isSaveSameDirectory);
-    const [parentDir, setParentDir] = useState(initialEncodeSettings.parentDirectory ?? '');
     const [directory, setDirectory] = useState('');
-    const [removeOriginal, setRemoveOriginal] = useState(initialEncodeSettings.removeOriginal);
-    const [updateThumbnail, setUpdateThumbnail] = useState(initialEncodeSettings.updateThumbnail);
-    const persistEncodeSettings = (): void => {
-        saveAddEncodeSettings({
-            encodeMode: mode.length > 0 ? mode : null,
-            parentDirectory: parentDir.length > 0 ? parentDir : null,
-            isSaveSameDirectory: sameDirectory,
-            removeOriginal,
-            updateThumbnail,
-        });
-    };
-    const closeEncodeDialog = (): void => {
-        persistEncodeSettings();
-        setEncodeOpen(false);
-    };
-    const recordedDetailKey = ['recorded-detail', recordedId, settings.isHalfWidthDisplayed] as const;
+    const detailOptions = recordedDetailQueryOptions(recordedId, settings.isHalfWidthDisplayed);
     const recorded = useQuery({
-        queryKey: recordedDetailKey,
-        queryFn: () => api.getRecordedItem(recordedId, settings.isHalfWidthDisplayed),
+        ...detailOptions,
         enabled: Number.isSafeInteger(recordedId),
     });
     const channels = useQuery({ queryKey: ['channels'], queryFn: api.getChannels, staleTime: 60_000 });
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
+    const {
+        mode,
+        setMode,
+        sameDirectory,
+        setSameDirectory,
+        parentDir,
+        setParentDir,
+        removeOriginal,
+        setRemoveOriginal,
+        updateThumbnail,
+        setUpdateThumbnail,
+        persist,
+        buildOption,
+    } = useManualEncodeSettings(config.data);
     const annictEpisodeKey = ['recorded-annict-episode', recordedId, viewerProfile.profileId] as const;
     const annictEpisode = useQuery({
         queryKey: annictEpisodeKey,
@@ -387,8 +384,16 @@ export function RecordedDetailPage(): ReactNode {
         enabled: recorded.data !== undefined,
         retry: false,
     });
+    const encodeUnavailableReason =
+        config.data === undefined
+            ? config.isError
+                ? 'エンコード設定を取得できませんでした。'
+                : 'エンコード設定を読み込み中です。'
+            : manualEncodeUnavailableReason(recorded.data?.isRecording === true, config.data.encode);
     const addEncode = useMutation({
         mutationFn: (option: AddManualEncodeProgramOption) => {
+            if (encodeUnavailableReason !== undefined) return Promise.reject(new Error(encodeUnavailableReason));
+            if (!config.data?.encode.includes(option.mode)) return Promise.reject(new Error('選択したエンコードプリセットは存在しません。'));
             if (!recorded.data?.videoFiles?.some(video => video.id === option.sourceVideoFileId)) {
                 return Promise.reject(new Error('選択した録画ファイルは存在しません。'));
             }
@@ -397,15 +402,28 @@ export function RecordedDetailPage(): ReactNode {
         onSuccess: async () => {
             setEncodeOpen(false);
             notify('エンコードキューに追加しました。', 'success');
-            queryClient.setQueryData<RecordedItem>(recordedDetailKey, current => (current === undefined ? current : { ...current, isEncoding: true }));
+            queryClient.setQueryData<RecordedItem>(detailOptions.queryKey, current => (current === undefined ? current : { ...current, isEncoding: true }));
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ['encode'] }),
                 queryClient.invalidateQueries({ queryKey: ['recorded'] }),
-                queryClient.invalidateQueries({ queryKey: recordedDetailKey }),
+                queryClient.invalidateQueries({ queryKey: detailOptions.queryKey }),
             ]);
         },
         onError: error => notify(`エンコードを追加できません: ${error.message}`, 'error'),
     });
+    const openEncodeDialog = (): void => {
+        if (addEncode.isPending) return;
+        if (encodeUnavailableReason !== undefined) {
+            notify(encodeUnavailableReason, config.isError ? 'error' : 'info');
+            return;
+        }
+        setEncodeOpen(true);
+    };
+    const closeEncodeDialog = (): void => {
+        if (addEncode.isPending) return;
+        persist();
+        setEncodeOpen(false);
+    };
     const replaceThumbnail = useMutation({
         mutationFn: (videoFileId: VideoFileId) => {
             if (!recorded.data?.videoFiles?.some(video => video.id === videoFileId)) {
@@ -424,7 +442,7 @@ export function RecordedDetailPage(): ReactNode {
         onSuccess: async () => {
             notify('エンコードを停止しました。', 'success');
             await Promise.all([
-                queryClient.invalidateQueries({ queryKey: recordedDetailKey }),
+                queryClient.invalidateQueries({ queryKey: detailOptions.queryKey }),
                 queryClient.invalidateQueries({ queryKey: ['encode'] }),
                 queryClient.invalidateQueries({ queryKey: ['recorded'] }),
             ]);
@@ -471,13 +489,6 @@ export function RecordedDetailPage(): ReactNode {
         const videoFiles = item.videoFiles ?? [];
         setSourceVideoFileId(current => (current !== '' && videoFiles.some(video => video.id === current) ? current : (videoFiles[0]?.id ?? '')));
     }, [recorded.data]);
-    useEffect(() => {
-        const data = config.data;
-        if (data === undefined) return;
-        setMode(current => (data.encode.includes(current) ? current : (data.encode[0] ?? '')));
-        setParentDir(current => (data.recorded.includes(current) ? current : (data.recorded[0] ?? '')));
-    }, [config.data]);
-
     if (!Number.isSafeInteger(recordedId))
         return (
             <Typography color="error" sx={{ p: 3 }}>
@@ -499,7 +510,7 @@ export function RecordedDetailPage(): ReactNode {
     const hasDrop = drop !== undefined && (drop.dropCnt > 0 || drop.errorCnt > 0 || drop.scramblingCnt > 0);
     const hasAnnictHeaderControl = annictEpisode.isError || annictEpisode.data?.state === 'pending' || annictEpisode.data?.state === 'matched';
     const sourceVideoFileExists = sourceVideoFileId !== '' && files.some(video => video.id === sourceVideoFileId);
-    const canEncode = sourceVideoFileExists && mode.length > 0 && (sameDirectory || parentDir.length > 0);
+    const canEncode = encodeUnavailableReason === undefined && sourceVideoFileExists && config.data?.encode.includes(mode) === true && (sameDirectory || parentDir.length > 0);
     const markAtPlaybackStart = (): void => {
         if (settings.annictAutoWatchMode === 'start' && annictEpisode.data?.state === 'matched' && annictEpisode.data.writeConfigured && !annictEpisode.data.watched) {
             markAnnictEpisodeWatched.mutate();
@@ -536,7 +547,7 @@ export function RecordedDetailPage(): ReactNode {
                 title="録画詳細"
                 leading={
                     <Tooltip title={backTooltip}>
-                        <IconButton onClick={goBack}>
+                        <IconButton aria-label={backTooltip} onClick={goBack}>
                             <ArrowBackOutlined />
                         </IconButton>
                     </Tooltip>
@@ -572,7 +583,13 @@ export function RecordedDetailPage(): ReactNode {
                     </Stack>
                 }
             />
-            <Dialog open={unwatchConfirmOpen} onClose={() => setUnwatchConfirmOpen(false)}>
+            <Dialog
+                open={unwatchConfirmOpen}
+                onClose={() => setUnwatchConfirmOpen(false)}
+                fullWidth
+                maxWidth="xs"
+                slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}
+            >
                 <DialogTitle>Annictの視聴記録を削除</DialogTitle>
                 <DialogContent>
                     <Typography>このエピソードをAnnictで「見てない」状態へ戻しますか？</Typography>
@@ -591,10 +608,15 @@ export function RecordedDetailPage(): ReactNode {
                     onClose={() => setMoreAnchor(null)}
                     onSearch={() => {
                         const option = createRecordedRelatedSearchOption(item);
-                        const query = option.ruleId === undefined ? `keyword=${encodeURIComponent(option.keyword ?? '')}` : `ruleId=${option.ruleId.toString(10)}`;
-                        void navigate(`/recorded?${query}`);
+                        const params = new URLSearchParams();
+                        if (option.ruleId === undefined) params.set('keyword', option.keyword ?? '');
+                        else params.set('ruleId', option.ruleId.toString(10));
+                        const origin = typeof location.state?.appBack === 'string' ? parsePath(location.state.appBack) : undefined;
+                        const userId = origin?.pathname === '/recorded' ? new URLSearchParams(origin.search).get('userId') : null;
+                        if (userId !== null) params.set('userId', userId);
+                        void navigate(`/recorded?${params.toString()}`);
                     }}
-                    onEncode={() => setEncodeOpen(true)}
+                    onEncode={openEncodeDialog}
                     onThumbnail={settings.isHideRecordedThumbnailButton && files.length > 0 ? () => setThumbnailOpen(true) : undefined}
                     onSubtitle={() => void navigate(`/recorded/subtitle/${recordedId.toString(10)}`)}
                     onChanged={() => void queryClient.invalidateQueries({ queryKey: ['recorded-detail', recordedId] })}
@@ -681,8 +703,8 @@ export function RecordedDetailPage(): ReactNode {
                                     fontWeight: hasDrop ? 700 : 400,
                                 }}
                             >
-                                drop: {drop?.dropCnt ?? 0}, error: {drop?.errorCnt ?? 0}, scrambling: {drop?.scramblingCnt ?? 0}
-                                {totalSize > 0 ? ` ${formatBytes(totalSize)}` : ''}
+                                {drop === undefined ? 'droplog: Nodata' : `drop: ${drop.dropCnt}, error: ${drop.errorCnt}, scrambling: ${drop.scramblingCnt}`}
+                                {files.length > 0 ? ` ${formatBytes(totalSize)}` : ''}
                             </Typography>
                             <Stack direction="row" spacing={1} sx={{ mt: 1.5, flexWrap: 'wrap', rowGap: 1 }}>
                                 {files.length > 0 && <VideoActionButton label="PLAY" icon={<PlayArrowOutlined />} color="primary" files={files} onSelect={play} />}
@@ -695,7 +717,7 @@ export function RecordedDetailPage(): ReactNode {
                                     </Button>
                                 )}
                                 {files.length > 0 && (
-                                    <Button variant="contained" color="success" startIcon={<ControlPoint />} onClick={() => setEncodeOpen(true)}>
+                                    <Button variant="contained" color="success" startIcon={<ControlPoint />} onClick={openEncodeDialog}>
                                         ENCODE
                                     </Button>
                                 )}
@@ -745,7 +767,6 @@ export function RecordedDetailPage(): ReactNode {
                     paper: {
                         sx: theme => ({
                             ...programDialogPaper(theme),
-                            bgcolor: '#191E23',
                             '& .MuiDialogTitle-root': { ...programDialogPaper(theme)['& .MuiDialogTitle-root'], py: 0.75, pr: { xs: 2, sm: 3 } },
                             '& .MuiDialogActions-root': { ...programDialogPaper(theme)['& .MuiDialogActions-root'], py: 0.75 },
                         }),
@@ -803,14 +824,13 @@ export function RecordedDetailPage(): ReactNode {
                     paper: {
                         sx: theme => ({
                             ...programDialogPaper(theme),
-                            bgcolor: '#191E23',
                             '& .MuiDialogTitle-root': { ...programDialogPaper(theme)['& .MuiDialogTitle-root'], py: 1.5, pr: { xs: 2, sm: 3 } },
                             '& .MuiDialogActions-root': { ...programDialogPaper(theme)['& .MuiDialogActions-root'], py: 1 },
                         }),
                     },
                 }}
             >
-                <DialogTitle>{item?.name ?? '録画'} - ドロップログ</DialogTitle>
+                <DialogTitle>{item?.name ?? '録画'} - droplog</DialogTitle>
                 <DialogContent dividers sx={{ px: { xs: 2, sm: 3 }, py: 2 }}>
                     {dropLogLoading ? (
                         <Box sx={{ py: 4, textAlign: 'center' }}>
@@ -835,6 +855,7 @@ export function RecordedDetailPage(): ReactNode {
                 }}
                 fullWidth
                 maxWidth="xs"
+                slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}
             >
                 <DialogTitle>{item?.name ?? '録画'} - Kodi</DialogTitle>
                 <DialogContent>
@@ -895,7 +916,7 @@ export function RecordedDetailPage(): ReactNode {
                 }}
             >
                 <DialogTitle id="encode-program-title">{item?.name ?? '録画'}</DialogTitle>
-                <IconButton aria-label="閉じる" onClick={closeEncodeDialog} sx={programDialogClose}>
+                <IconButton aria-label="閉じる" disabled={addEncode.isPending} onClick={closeEncodeDialog} sx={programDialogClose}>
                     <CloseOutlined />
                 </IconButton>
                 <DialogContent dividers sx={{ px: { xs: 2, sm: 3 }, py: 1.5, bgcolor: 'action.hover' }}>
@@ -950,28 +971,16 @@ export function RecordedDetailPage(): ReactNode {
                     </Stack>
                 </DialogContent>
                 <DialogActions>
-                    <Button color="inherit" variant="outlined" onClick={closeEncodeDialog}>
+                    <Button color="inherit" variant="outlined" disabled={addEncode.isPending} onClick={closeEncodeDialog}>
                         キャンセル
                     </Button>
                     <Button
                         variant="contained"
                         disabled={!canEncode || addEncode.isPending}
                         onClick={() => {
-                            if (!sourceVideoFileExists) return;
-                            persistEncodeSettings();
-                            const option: AddManualEncodeProgramOption = {
-                                recordedId,
-                                sourceVideoFileId,
-                                mode,
-                                removeOriginal,
-                                updateThumbnail,
-                                isSaveSameDirectory: sameDirectory,
-                            };
-                            if (!sameDirectory) {
-                                option.parentDir = parentDir;
-                                if (directory.trim().length > 0) option.directory = directory.trim();
-                            }
-                            addEncode.mutate(option);
+                            if (!canEncode || addEncode.isPending) return;
+                            persist();
+                            addEncode.mutate(buildOption(recordedId, sourceVideoFileId, directory));
                         }}
                     >
                         追加

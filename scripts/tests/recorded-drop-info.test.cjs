@@ -11,11 +11,16 @@ test('drop info flags any positive drop, error, or scrambling count', async () =
 });
 
 test('drop info sums all video files and formats zero and unit boundaries', async () => {
-    const { formatRecordedVideoFileSize, sumRecordedVideoFileSize } = await recordedDropInfoHelpers;
+    const { sumRecordedVideoFileSize } = await recordedDropInfoHelpers;
+    const ts = require('typescript');
+    const source = require('node:fs').readFileSync(require.resolve('../../client/src/core/formatBytes.ts'), 'utf8');
+    const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
+    const { formatBytes } = await import(`data:text/javascript,${encodeURIComponent(outputText)}`);
     assert.equal(sumRecordedVideoFileSize(undefined), 0);
     assert.equal(sumRecordedVideoFileSize([{ size: 1024 }, { size: 1024 * 1024 }]), 1024 + 1024 * 1024);
-    assert.equal(formatRecordedVideoFileSize(0), '0.0B');
-    assert.equal(formatRecordedVideoFileSize(1023), '1023.0B');
-    assert.equal(formatRecordedVideoFileSize(1024), '1.0KB');
-    assert.equal(formatRecordedVideoFileSize(1024 ** 2), '1.0MB');
+    assert.equal(formatBytes(0), '0.0B');
+    assert.equal(formatBytes(999), '999.0B');
+    assert.equal(formatBytes(1023), '1.0KB');
+    assert.equal(formatBytes(1024 ** 2), '1.0MB');
+    assert.equal(formatBytes(1000 * 1024 ** 2), '1.0GB');
 });

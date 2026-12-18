@@ -6,6 +6,7 @@ import MoreVertOutlined from '@mui/icons-material/MoreVertOutlined';
 import MovieOutlined from '@mui/icons-material/MovieOutlined';
 import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import {
+    Alert,
     Box,
     Button,
     Card,
@@ -31,26 +32,35 @@ import {
     Typography,
 } from '@mui/material';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AddManualEncodeProgramOption, ChannelItem, GetRecordedOption, RecordedItem, ReserveItem, VideoFileId } from '../../../api';
+import type { AddManualEncodeProgramOption, ChannelItem, GetRecordedOption, RecordedId, RecordedItem, ReserveItem, VideoFileId } from '../../../api';
 import { type ReactNode, type UIEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { createPath, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ProgramThumbnail } from '../components/ProgramThumbnail';
 import { RecordedDropInfo } from '../components/RecordedDropInfo';
 import { RecordedItemActions } from '../components/RecordedItemActions';
+import { RecordingStopDialog } from '../components/RecordingStopDialog';
 import { ReserveProgramDialog } from '../components/ReserveProgramDialog';
 import { programDialogClose, programDialogFields, programDialogPaper } from '../components/programDialogStyles';
+import { recordingListQueryOptions, reserveCountQueryOptions, reserveListQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
+import { systemUpdateQueryOptions } from '../core/api/systemUpdate';
 import { appIconAssetUrl, getAppIconSet } from '../core/icons/appIcons';
 import { createRecordedRelatedSearchOption } from '../core/media/recorded';
 import { useNotifications } from '../core/notifications/Notifications';
 import { formatProgramDate, formatProgramTime, programDuration } from '../core/program';
+import { invalidateReserveQueries, removeReserveByItem } from '../core/reserves';
 import { useActiveUser } from '../core/storage/activeUser';
-import { loadAddEncodeSettings, saveAddEncodeSettings } from '../core/storage/encode';
+import { parseListPage } from '../core/pagination/extendedPagination';
+import { useManualEncodeSettings } from '../core/storage/useManualEncodeSettings';
 import { useSettings } from '../core/storage/settings';
 
 type DashboardColumnName = 'recording' | 'recorded' | 'reserves';
 type DashboardScrollPositions = Record<DashboardColumnName, number>;
+type RecordingStopTarget = {
+    source: 'recording' | 'recorded';
+    id: RecordedId;
+};
 
 const dashboardScrollPositions = new Map<string, DashboardScrollPositions>();
 const dashboardDesktopMedia = '@media (min-width:1023px)';
@@ -82,7 +92,6 @@ function RecordedDashboardCard({
     onEncode,
     onStop,
     onChanged,
-    onDeleted,
 }: {
     item: RecordedItem;
     channel?: ChannelItem;
@@ -93,7 +102,6 @@ function RecordedDashboardCard({
     onEncode: () => void;
     onStop: () => void;
     onChanged: () => void;
-    onDeleted: () => void;
 }): ReactNode {
     const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
     const thumbnailId = item.thumbnails?.[0];
@@ -149,7 +157,6 @@ function RecordedDashboardCard({
                 onEncode={onEncode}
                 onStop={item.isRecording || item.isEncoding ? onStop : undefined}
                 onChanged={onChanged}
-                onDeleted={onDeleted}
             />
         </Card>
     );
@@ -173,7 +180,7 @@ function ReserveDashboardCard({
             sx={{
                 position: 'relative',
                 flex: '0 0 auto',
-                borderColor: item.isConflict ? 'error.main' : 'divider',
+                borderColor: item.isConflict ? 'error.main' : undefined,
                 bgcolor: item.isSkip || item.isOverlap ? 'action.disabledBackground' : undefined,
                 opacity: item.isSkip ? 0.72 : 1,
             }}
@@ -269,20 +276,17 @@ function DashboardColumn({ title, displayed, total, children, morePath, badge, e
                 spacing={1}
                 sx={{ p: 1.5, minHeight: 0, flex: 1, overflowY: 'visible', WebkitOverflowScrolling: 'touch', [dashboardDesktopMedia]: { overflowY: 'auto' } }}
             >
-                {loading ? (
+                {loading && (
                     <Box sx={{ minHeight: 160, display: 'grid', placeItems: 'center' }}>
                         <CircularProgress size={28} />
                     </Box>
-                ) : error !== null && error !== undefined ? (
-                    <Stack spacing={1} sx={{ py: 3, alignItems: 'center', textAlign: 'center' }}>
-                        <Typography color="error">
-                            {title}の取得に失敗しました: {error.message}
-                        </Typography>
-                        <Button onClick={onRetry}>再試行</Button>
-                    </Stack>
-                ) : (
-                    children
                 )}
+                {error && (
+                    <Alert severity={displayed === undefined ? 'error' : 'warning'} action={<Button onClick={onRetry}>再試行</Button>}>
+                        {displayed === undefined ? `${title}の取得に失敗しました: ${error.message}` : `${title}の更新に失敗したため、取得済みの一覧を表示しています。`}
+                    </Alert>
+                )}
+                {displayed !== undefined && children}
             </Stack>
             {hasMore && (
                 <Button fullWidth onClick={() => void navigate(morePath)} sx={{ borderRadius: 0, flex: '0 0 auto' }}>
@@ -293,16 +297,34 @@ function DashboardColumn({ title, displayed, total, children, morePath, badge, e
     );
 }
 
-function RecordedEncodeDialog({ item, open, onClose, onChanged }: { item: RecordedItem | null; open: boolean; onClose: () => void; onChanged: () => void }): ReactNode {
-    const [initialSettings] = useState(loadAddEncodeSettings);
+function RecordedEncodeDialog({
+    item,
+    open,
+    onClose,
+    onChanged,
+}: {
+    item: RecordedItem | null;
+    open: boolean;
+    onClose: (recordedId: number) => void;
+    onChanged: () => void;
+}): ReactNode {
     const [sourceVideoFileId, setSourceVideoFileId] = useState<VideoFileId | ''>('');
-    const [mode, setMode] = useState(initialSettings.encodeMode ?? '');
-    const [sameDirectory, setSameDirectory] = useState(initialSettings.isSaveSameDirectory);
-    const [parentDir, setParentDir] = useState(initialSettings.parentDirectory ?? '');
     const [directory, setDirectory] = useState('');
-    const [removeOriginal, setRemoveOriginal] = useState(initialSettings.removeOriginal);
-    const [updateThumbnail, setUpdateThumbnail] = useState(initialSettings.updateThumbnail);
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
+    const {
+        mode,
+        setMode,
+        sameDirectory,
+        setSameDirectory,
+        parentDir,
+        setParentDir,
+        removeOriginal,
+        setRemoveOriginal,
+        updateThumbnail,
+        setUpdateThumbnail,
+        persist,
+        buildOption,
+    } = useManualEncodeSettings(config.data);
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const files = item?.videoFiles ?? [];
@@ -312,31 +334,16 @@ function RecordedEncodeDialog({ item, open, onClose, onChanged }: { item: Record
         setSourceVideoFileId(item.videoFiles?.[0]?.id ?? '');
         setDirectory('');
     }, [item, open]);
-    useEffect(() => {
-        const data = config.data;
-        if (data === undefined) return;
-        setMode(current => (data.encode.includes(current) ? current : (data.encode[0] ?? '')));
-        setParentDir(current => (data.recorded.includes(current) ? current : (data.recorded[0] ?? '')));
-    }, [config.data]);
-
-    const persist = (): void => {
-        saveAddEncodeSettings({
-            encodeMode: mode.length > 0 ? mode : null,
-            parentDirectory: parentDir.length > 0 ? parentDir : null,
-            isSaveSameDirectory: sameDirectory,
-            removeOriginal,
-            updateThumbnail,
-        });
-    };
     const close = (): void => {
+        if (addEncode.isPending || item === null) return;
         persist();
-        onClose();
+        onClose(item.id);
     };
     const addEncode = useMutation({
         mutationFn: (option: AddManualEncodeProgramOption) => api.addManualEncode(option),
-        onSuccess: async () => {
+        onSuccess: async (_data, option) => {
             notify('エンコードキューに追加しました。', 'success');
-            onClose();
+            onClose(option.recordedId);
             onChanged();
             await Promise.all([queryClient.invalidateQueries({ queryKey: ['encode'] }), queryClient.invalidateQueries({ queryKey: ['recorded'] })]);
         },
@@ -350,7 +357,6 @@ function RecordedEncodeDialog({ item, open, onClose, onChanged }: { item: Record
             onClose={close}
             fullWidth
             maxWidth="sm"
-            disableScrollLock
             aria-labelledby="dashboard-encode-program-title"
             slotProps={{
                 paper: {
@@ -364,7 +370,7 @@ function RecordedEncodeDialog({ item, open, onClose, onChanged }: { item: Record
             }}
         >
             <DialogTitle id="dashboard-encode-program-title">{item?.name ?? '録画'}</DialogTitle>
-            <IconButton aria-label="閉じる" onClick={close} sx={programDialogClose}>
+            <IconButton aria-label="閉じる" disabled={addEncode.isPending} onClick={close} sx={programDialogClose}>
                 <CloseOutlined />
             </IconButton>
             <DialogContent dividers sx={{ px: { xs: 2, sm: 3 }, py: 1.5, bgcolor: 'action.hover' }}>
@@ -415,7 +421,7 @@ function RecordedEncodeDialog({ item, open, onClose, onChanged }: { item: Record
                 </Stack>
             </DialogContent>
             <DialogActions>
-                <Button color="inherit" variant="outlined" onClick={close}>
+                <Button color="inherit" variant="outlined" disabled={addEncode.isPending} onClick={close}>
                     キャンセル
                 </Button>
                 <Button
@@ -424,19 +430,7 @@ function RecordedEncodeDialog({ item, open, onClose, onChanged }: { item: Record
                     onClick={() => {
                         if (item === null || sourceVideoFileId === '') return;
                         persist();
-                        const option: AddManualEncodeProgramOption = {
-                            recordedId: item.id,
-                            sourceVideoFileId,
-                            mode,
-                            removeOriginal,
-                            updateThumbnail,
-                            isSaveSameDirectory: sameDirectory,
-                        };
-                        if (!sameDirectory) {
-                            option.parentDir = parentDir;
-                            if (directory.trim().length > 0) option.directory = directory.trim();
-                        }
-                        addEncode.mutate(option);
+                        addEncode.mutate(buildOption(item.id, sourceVideoFileId, directory));
                     }}
                 >
                     追加
@@ -457,6 +451,7 @@ export function DashboardPage(): ReactNode {
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const [encodeTarget, setEncodeTarget] = useState<RecordedItem | null>(null);
+    const [stopTarget, setStopTarget] = useState<RecordingStopTarget | null>(null);
     const [reserveDetailTarget, setReserveDetailTarget] = useState<ReserveItem | null>(null);
     const [reserveMenuTarget, setReserveMenuTarget] = useState<{ item: ReserveItem; anchor: HTMLElement } | null>(null);
     const [reserveRemoveTarget, setReserveRemoveTarget] = useState<ReserveItem | null>(null);
@@ -464,13 +459,12 @@ export function DashboardPage(): ReactNode {
     const restoredScrollKey = useRef<string | null>(null);
     const version = useQuery({ queryKey: ['version'], queryFn: api.getVersion, staleTime: 60_000 });
     const updateInfo = useQuery({
-        queryKey: ['system-update'],
-        queryFn: () => api.getSystemUpdateInfo(false),
+        ...systemUpdateQueryOptions,
         staleTime: 10 * 60_000,
         enabled: settings.isShowVersionUpdateNotification,
     });
     const userId = typeof activeUser === 'number' ? activeUser : undefined;
-    const page = parseInteger(searchParams.get('page'), 1) ?? 1;
+    const page = parseListPage(searchParams.get('page'));
     const recordedOption = useMemo<GetRecordedOption>(
         () => ({
             isHalfWidth: settings.isHalfWidthDisplayed,
@@ -485,36 +479,13 @@ export function DashboardPage(): ReactNode {
         }),
         [page, searchParams, settings.isHalfWidthDisplayed, settings.recordedLength, userId],
     );
+    const listScope = { userId, isHalfWidth: settings.isHalfWidthDisplayed };
     const [recording, recorded, reserves, reserveCounts, channels] = useQueries({
         queries: [
-            {
-                queryKey: ['recording', page, userId, settings.isHalfWidthDisplayed, settings.recordingLength],
-                queryFn: () =>
-                    api.getRecording({ isHalfWidth: settings.isHalfWidthDisplayed, userId, offset: (page - 1) * settings.recordingLength, limit: settings.recordingLength }),
-            },
+            recordingListQueryOptions({ ...listScope, page, pageSize: settings.recordingLength }),
             { queryKey: ['recorded', recordedOption], queryFn: () => api.getRecorded(recordedOption) },
-            {
-                queryKey: ['reserves', 'normal', page, userId, settings.isHalfWidthDisplayed, settings.reservesLength],
-                queryFn: () =>
-                    api.getReserves({
-                        type: 'normal',
-                        isHalfWidth: settings.isHalfWidthDisplayed,
-                        userId,
-                        offset: (page - 1) * settings.reservesLength,
-                        limit: settings.reservesLength,
-                    }),
-            },
-            {
-                queryKey: ['reserves', 'count', 'conflict', userId, settings.isHalfWidthDisplayed],
-                queryFn: () =>
-                    api.getReserves({
-                        type: 'conflict',
-                        isHalfWidth: settings.isHalfWidthDisplayed,
-                        userId,
-                        offset: 0,
-                        limit: 1,
-                    }),
-            },
+            reserveListQueryOptions({ ...listScope, type: 'normal', page, pageSize: settings.reservesLength }),
+            reserveCountQueryOptions({ ...listScope, type: 'conflict' }),
             { queryKey: ['channels'], queryFn: api.getChannels, staleTime: 60_000 },
         ],
     });
@@ -527,9 +498,11 @@ export function DashboardPage(): ReactNode {
             if (value !== null) params.set(name, value);
         }
         params.set('page', '2');
+        params.set('userId', userId?.toString(10) ?? 'master');
         return params.toString();
-    }, [searchParams]);
+    }, [searchParams, userId]);
     const reservesMoreParams = new URLSearchParams({ type: 'normal', page: '2', userId: userId?.toString(10) ?? 'master' });
+    const recordingMoreParams = new URLSearchParams({ page: '2', userId: userId?.toString(10) ?? 'master' });
 
     useEffect(() => {
         if (!allSettled || restoredScrollKey.current === location.key) return;
@@ -542,16 +515,32 @@ export function DashboardPage(): ReactNode {
         return () => window.cancelAnimationFrame(frame);
     }, [allSettled, location.key]);
 
+    const currentStopTarget =
+        stopTarget === null
+            ? undefined
+            : (stopTarget.source === 'recording' ? recording.data?.records : recorded.data?.records)?.find(item => item.id === stopTarget.id && item.isRecording);
+    useEffect(() => {
+        if (stopTarget !== null && currentStopTarget === undefined) setStopTarget(null);
+    }, [currentStopTarget, stopTarget]);
+
     const saveColumnScroll = (name: DashboardColumnName, scrollTop: number): void => {
         const previous = dashboardScrollPositions.get(location.key) ?? { recording: 0, recorded: 0, reserves: 0 };
         dashboardScrollPositions.set(location.key, { ...previous, [name]: scrollTop });
     };
-    const refreshRecorded = (): void => {
-        void Promise.all([queryClient.invalidateQueries({ queryKey: ['recording'] }), queryClient.invalidateQueries({ queryKey: ['recorded'] })]);
+    const refreshRecording = (): void => {
+        void queryClient.invalidateQueries({ queryKey: ['recording'] });
+    };
+    const requestStop = (item: RecordedItem, source: RecordingStopTarget['source']): void => {
+        if (!item.isRecording) {
+            stopRecording.mutate(item);
+            return;
+        }
+        setStopTarget({ id: item.id, source });
     };
     const stopRecording = useMutation({
         mutationFn: (item: RecordedItem) => (item.isRecording ? api.stopRecording(item.id) : api.stopRecordedEncode(item.id)),
         onSuccess: async (_data, item) => {
+            if (item.isRecording) setStopTarget(current => (current?.id === item.id ? null : current));
             notify(item.isRecording ? '録画を停止しました。録画済みの部分は保存されます。' : 'エンコードを停止しました。', 'success');
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ['recording'] }),
@@ -564,29 +553,23 @@ export function DashboardPage(): ReactNode {
         onError: error => notify(`停止できませんでした: ${error.message}`, 'error'),
     });
     const removeReserve = useMutation({
-        mutationFn: async (item: ReserveItem) => {
-            if (item.isSkip) await api.removeReserveSkip(item.id);
-            else if (item.isOverlap) await api.removeReserveOverlap(item.id);
-            else await api.cancelReserve(item.id);
-        },
+        mutationFn: (item: ReserveItem) => removeReserveByItem(api, item),
         onSuccess: async (_data, item) => {
             notify(item.isSkip ? '除外から予約に戻しました。' : item.isOverlap ? '重複状態を解除しました。' : '予約をキャンセルしました。', 'success');
-            setReserveRemoveTarget(null);
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['reserves'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserve-counts'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserve-lists'] }),
-            ]);
+            setReserveRemoveTarget(current => (current?.id === item.id ? null : current));
+            await invalidateReserveQueries(queryClient);
         },
         onError: async error => {
             notify(`予約を変更できませんでした: ${error.message}`, 'error');
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['reserves'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserve-counts'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserve-lists'] }),
-            ]);
+            await invalidateReserveQueries(queryClient);
         },
     });
+    const closeReserveRemoval = (): void => {
+        if (!removeReserve.isPending) setReserveRemoveTarget(null);
+    };
+    const openRecorded = (id: number): void => {
+        void navigate(`/recorded/detail/${id}`, { state: { appBack: createPath(location) } });
+    };
     const openRelatedRecorded = (item: RecordedItem): void => {
         const option = createRecordedRelatedSearchOption(item);
         const params = new URLSearchParams();
@@ -650,7 +633,7 @@ export function DashboardPage(): ReactNode {
                     title="録画中"
                     displayed={recording.data?.records.length}
                     total={recording.data?.total}
-                    morePath="/recording?page=2"
+                    morePath={`/recording?${recordingMoreParams.toString()}`}
                     loading={recording.isPending}
                     error={recording.error}
                     onRetry={() => void recording.refetch()}
@@ -666,12 +649,11 @@ export function DashboardPage(): ReactNode {
                             channel={channelMap.get(item.channelId)}
                             showThumbnail
                             showDrop={false}
-                            onOpen={() => void navigate(`/recorded/detail/${item.id}`)}
+                            onOpen={() => openRecorded(item.id)}
                             onSearch={() => openRelatedRecorded(item)}
                             onEncode={() => setEncodeTarget(item)}
-                            onStop={() => stopRecording.mutate(item)}
-                            onChanged={refreshRecorded}
-                            onDeleted={refreshRecorded}
+                            onStop={() => requestStop(item, 'recording')}
+                            onChanged={refreshRecording}
                         />
                     ))}
                     {recording.data?.records.length === 0 && <Typography color="text.secondary">録画中の番組はありません</Typography>}
@@ -696,12 +678,11 @@ export function DashboardPage(): ReactNode {
                             channel={channelMap.get(item.channelId)}
                             showThumbnail
                             showDrop={settings.isShowDropInfoInsteadOfDescription}
-                            onOpen={() => void navigate(`/recorded/detail/${item.id}`)}
+                            onOpen={() => openRecorded(item.id)}
                             onSearch={() => openRelatedRecorded(item)}
                             onEncode={() => setEncodeTarget(item)}
-                            onStop={() => stopRecording.mutate(item)}
-                            onChanged={refreshRecorded}
-                            onDeleted={refreshRecorded}
+                            onStop={() => requestStop(item, 'recorded')}
+                            onChanged={refreshRecording}
                         />
                     ))}
                     {recorded.data?.records.length === 0 && <Typography color="text.secondary">録画済み番組はありません</Typography>}
@@ -739,7 +720,19 @@ export function DashboardPage(): ReactNode {
                 </DashboardColumn>
             </Box>
 
-            <RecordedEncodeDialog item={encodeTarget} open={encodeTarget !== null} onClose={() => setEncodeTarget(null)} onChanged={refreshRecorded} />
+            <RecordedEncodeDialog
+                item={encodeTarget}
+                open={encodeTarget !== null}
+                onClose={recordedId => setEncodeTarget(current => (current?.id === recordedId ? null : current))}
+                onChanged={refreshRecording}
+            />
+
+            <RecordingStopDialog
+                items={currentStopTarget === undefined ? [] : [currentStopTarget]}
+                pending={stopRecording.isPending}
+                onClose={() => setStopTarget(null)}
+                onConfirm={() => currentStopTarget !== undefined && stopRecording.mutate(currentStopTarget)}
+            />
 
             <Menu
                 anchorEl={reserveMenuTarget?.anchor ?? null}
@@ -795,7 +788,7 @@ export function DashboardPage(): ReactNode {
                 onClose={() => setReserveDetailTarget(null)}
             />
 
-            <Dialog open={reserveRemoveTarget !== null} onClose={() => setReserveRemoveTarget(null)} disableScrollLock>
+            <Dialog open={reserveRemoveTarget !== null} onClose={closeReserveRemoval} fullWidth maxWidth="xs" slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}>
                 <DialogTitle>{reserveRemoveTarget?.isSkip ? '除外から予約に戻す' : reserveRemoveTarget?.isOverlap ? '重複状態を解除' : '予約をキャンセル'}</DialogTitle>
                 <DialogContent>
                     <Typography>{reserveRemoveTarget?.name}</Typography>
@@ -810,7 +803,9 @@ export function DashboardPage(): ReactNode {
                     </Typography>
                 </DialogContent>
                 <DialogActions>
-                    <Button onClick={() => setReserveRemoveTarget(null)}>戻る</Button>
+                    <Button disabled={removeReserve.isPending} onClick={closeReserveRemoval}>
+                        戻る
+                    </Button>
                     <Button
                         color={reserveRemoveTarget?.isSkip || reserveRemoveTarget?.isOverlap ? 'primary' : 'error'}
                         variant="contained"
