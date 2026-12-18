@@ -142,7 +142,10 @@ test('cancelEncode disables only its request timeout and keeps the shared 30 sec
         '../storage/activeUser': { activeUserStore: { getSnapshot: () => null } },
         '../storage/viewerProfile': { viewerProfileStore: { headers: () => ({}) } },
     });
-    const queriesModule = loadTypeScriptModule(queriesPath, { './client': clientModule });
+    const queriesModule = loadTypeScriptModule(queriesPath, {
+        './client': clientModule,
+        '../viewerProfilePassword': loadTypeScriptModule(path.resolve(__dirname, '../../client/src/core/viewerProfilePassword.ts')),
+    });
 
     await queriesModule.api.cancelEncode(73);
 
