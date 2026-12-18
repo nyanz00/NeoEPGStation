@@ -1,22 +1,31 @@
 import type { AnnictProgram, AnnictWorkDetail, AnnictWorkSummary, ChannelId, RuleSearchOption } from '../../../api';
 import { isAudioVideoChannel, isPaidBroadcastChannel } from './channels';
+import { getJstWeekday, jstDateTimeParts, jstDateTimeToEpoch } from './jst';
 
 const openSearchPeriodEndAt = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
 
-export function localDateFromIso(value?: string): string | undefined {
+export function jstDateFromIso(value?: string): string | undefined {
     if (value === undefined) return undefined;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return jstDateTimeToEpoch(value, '00:00') === undefined ? undefined : value;
+    }
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return undefined;
-    const year = date.getFullYear().toString(10).padStart(4, '0');
-    const month = (date.getMonth() + 1).toString(10).padStart(2, '0');
-    const day = date.getDate().toString(10).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+    return jstDateTimeParts(date.getTime()).date;
+}
+
+export function animeProgramWeekMask(programs: AnnictProgram[]): number {
+    return programs.reduce((week, program) => {
+        const startedAt = Date.parse(program.startedAt);
+        return Number.isFinite(startedAt) ? week | (1 << getJstWeekday(startedAt)) : week;
+    }, 0);
 }
 
 export function firstBroadcastSearchPeriods(work: Pick<AnnictWorkSummary, 'firstProgramStartedAt' | 'releasedOn'>): RuleSearchOption['searchPeriods'] | undefined {
-    const date = localDateFromIso(work.firstProgramStartedAt) ?? (/^\d{4}-\d{2}-\d{2}$/.test(work.releasedOn ?? '') ? work.releasedOn : undefined);
+    const date = jstDateFromIso(work.firstProgramStartedAt) ?? (/^\d{4}-\d{2}-\d{2}$/.test(work.releasedOn ?? '') ? work.releasedOn : undefined);
     if (date === undefined) return undefined;
-    return [{ startAt: new Date(`${date}T00:00:00`).getTime(), endAt: openSearchPeriodEndAt }];
+    const startAt = jstDateTimeToEpoch(date, '00:00');
+    return startAt === undefined ? undefined : [{ startAt, endAt: openSearchPeriodEndAt }];
 }
 
 export function animeStationKey(program: AnnictProgram): string {
@@ -82,6 +91,6 @@ export function buildBulkAnimeSearchOption(
         return buildAnimeSearchOption(work, fallbackChannelIds);
     }
     const channelIds = Array.from(new Set([...programs.flatMap(program => program.localChannels.map(channel => channel.id)), ...undated.map(channel => channel.id)]));
-    const week = undated.length > 0 ? 0x7f : programs.reduce((value, program) => value | (1 << new Date(program.startedAt).getDay()), 0);
+    const week = undated.length > 0 ? 0x7f : animeProgramWeekMask(programs);
     return buildAnimeSearchOption(work, channelIds, week);
 }

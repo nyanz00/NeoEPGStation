@@ -1,3 +1,5 @@
+import { genreNames } from '../program';
+
 export interface GuideSizeValue {
     channelHeight: number;
     channelWidth: number;
@@ -26,25 +28,7 @@ export interface GuideColorSettings {
     dark: string[];
 }
 
-export const guideColorLabels = [
-    'ニュース・報道',
-    'スポーツ',
-    '情報・ワイドショー',
-    'ドラマ',
-    '音楽',
-    'バラエティ',
-    '映画',
-    'アニメ・特撮',
-    'ドキュメンタリー・教養',
-    '劇場・公演',
-    '趣味・教育',
-    '福祉',
-    '予備1',
-    '予備2',
-    '拡張',
-    'その他',
-    'ジャンル情報なし',
-] as const;
+export const guideColorLabels = [...genreNames.map((name, genre) => (genre === 12 || genre === 13 ? `${name}${genre - 11}` : name)), 'ジャンル情報なし'] as const;
 
 export const defaultGuideColorSettings: GuideColorSettings = {
     light: [
@@ -129,6 +113,15 @@ function cloneSizeSettings(value: GuideSizeSettings): GuideSizeSettings {
     return { tablet: { ...value.tablet }, mobile: { ...value.mobile } };
 }
 
+function saveGuideSetting(key: string, value: unknown): boolean {
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 export function loadGuideSizeSettings(): GuideSizeSettings {
     try {
         const saved = localStorage.getItem('GuideSizeSetting');
@@ -143,8 +136,8 @@ export function loadGuideSizeSettings(): GuideSizeSettings {
     }
 }
 
-export function saveGuideSizeSettings(value: GuideSizeSettings): void {
-    localStorage.setItem('GuideSizeSetting', JSON.stringify(value));
+export function saveGuideSizeSettings(value: GuideSizeSettings): boolean {
+    return saveGuideSetting('GuideSizeSetting', value);
 }
 
 export function getEffectiveGuideSizeValue(value: GuideSizeSettings, target: keyof GuideSizeSettings): GuideSizeValue {
@@ -163,8 +156,8 @@ export function loadGuideGenreSettings(): GuideGenreSettings {
     }
 }
 
-export function saveGuideGenreSettings(value: GuideGenreSettings): void {
-    localStorage.setItem('GuideGenreSetting', JSON.stringify(value));
+export function saveGuideGenreSettings(value: GuideGenreSettings): boolean {
+    return saveGuideSetting('GuideGenreSetting', value);
 }
 
 export function loadGuideColorSettings(): GuideColorSettings {
@@ -188,8 +181,8 @@ export function loadGuideColorSettings(): GuideColorSettings {
     }
 }
 
-export function saveGuideColorSettings(value: GuideColorSettings): void {
-    localStorage.setItem('GuideColorSetting', JSON.stringify(value));
+export function saveGuideColorSettings(value: GuideColorSettings): boolean {
+    return saveGuideSetting('GuideColorSetting', value);
 }
 
 export function loadGuideProgramDialogSettings(): GuideProgramDialogSettings {
@@ -207,6 +200,6 @@ export function loadGuideProgramDialogSettings(): GuideProgramDialogSettings {
     }
 }
 
-export function saveGuideProgramDialogSettings(value: GuideProgramDialogSettings): void {
-    localStorage.setItem('GuideProgramDetailSetting', JSON.stringify(value));
+export function saveGuideProgramDialogSettings(value: GuideProgramDialogSettings): boolean {
+    return saveGuideSetting('GuideProgramDetailSetting', value);
 }

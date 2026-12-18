@@ -18,15 +18,18 @@ import {
     Typography,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { EditManualReserveOption, ManualReserveOption, ReserveEncodedOption, ReserveItem, ReserveSaveOption, ScheduleProgramItem } from '../../../api';
+import type { EditManualReserveOption, ManualReserveOption, ReserveItem, ScheduleProgramItem } from '../../../api';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { DateTimeTextInput } from '../components/DateTimeInput';
 import { UserSelector } from '../components/UserSelector';
 import { api } from '../core/api/queries';
+import { formatJstDateTimeInput, parseJstDateTimeInput } from '../core/jst';
 import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
+import { invalidateReserveQueries } from '../core/reserves';
+import { buildReserveEncodeOption, buildReserveSaveOption } from '../core/reserveOptions';
 import {
     clearManualReserveHistory,
     loadManualReserveHistory,
@@ -52,11 +55,6 @@ type EditorState = ManualReserveDraftEditorState;
 type EncodeSetting = ManualReserveDraftEncodeSetting;
 type TimeSpecifiedState = ManualReserveDraftTimeSpecifiedState;
 
-function localDateTime(value: number): string {
-    const date = new Date(value - new Date(value).getTimezoneOffset() * 60_000);
-    return date.toISOString().slice(0, 16);
-}
-
 function initialEditorState(userId: ActiveUserId): EditorState {
     return {
         userId: typeof userId === 'number' ? userId : null,
@@ -79,8 +77,8 @@ function initialTimeSpecifiedState(program: ScheduleProgramItem): TimeSpecifiedS
         enabled: false,
         name: program.name,
         channelId: program.channelId,
-        startAt: localDateTime(program.startAt),
-        endAt: localDateTime(program.endAt),
+        startAt: formatJstDateTimeInput(program.startAt),
+        endAt: formatJstDateTimeInput(program.endAt),
     };
 }
 
@@ -106,26 +104,15 @@ function editorState(item: ReserveItem): EditorState {
 }
 
 function buildOption(state: EditorState): EditManualReserveOption {
-    const saveOption: ReserveSaveOption = {};
-    if (state.parentDirectoryName.length > 0) saveOption.parentDirectoryName = state.parentDirectoryName;
-    if (state.directory.trim().length > 0) saveOption.directory = state.directory.trim();
-    if (state.recordedFormat.trim().length > 0) saveOption.recordedFormat = state.recordedFormat.trim();
-
-    let encodeOption: ReserveEncodedOption | undefined;
-    if (state.encodes.some(encode => encode.mode.length > 0)) {
-        encodeOption = { isDeleteOriginalAfterEncode: state.deleteOriginal, updateThumbnail: state.updateThumbnail };
-        state.encodes.forEach((encode, offset) => {
-            if (encode.mode.length === 0) return;
-            const index = (offset + 1) as 1 | 2 | 3;
-            encodeOption![`mode${index}`] = encode.mode;
-            if (encode.parentDirectoryName.length > 0) encodeOption![`encodeParentDirectoryName${index}`] = encode.parentDirectoryName;
-            if (encode.directory.trim().length > 0) encodeOption![`directory${index}`] = encode.directory.trim();
-        });
-    }
+    const saveOption = buildReserveSaveOption(state);
+    const encodeOption = buildReserveEncodeOption(state.encodes, {
+        deleteOriginal: state.deleteOriginal,
+        updateThumbnail: state.updateThumbnail,
+    });
     return {
         allowEndLack: state.allowEndLack,
         userId: typeof state.userId === 'number' ? state.userId : undefined,
-        saveOption: Object.keys(saveOption).length === 0 ? undefined : saveOption,
+        saveOption,
         encodeOption,
     };
 }
@@ -216,12 +203,12 @@ export function ManualReservePage(): ReactNode {
             if (program.data === undefined || timeSpecified === null) throw new Error('番組情報を読み込めませんでした');
             const option: ManualReserveOption = { ...buildOption(state), userId: state.userId };
             if (timeSpecified.enabled) {
-                const startAt = new Date(timeSpecified.startAt).getTime();
-                const endAt = new Date(timeSpecified.endAt).getTime();
+                const startAt = parseJstDateTimeInput(timeSpecified.startAt);
+                const endAt = parseJstDateTimeInput(timeSpecified.endAt);
                 if (timeSpecified.name.trim().length === 0 || typeof timeSpecified.channelId !== 'number') {
                     throw new Error('番組名と放送局を入力してください');
                 }
-                if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || startAt >= endAt) {
+                if (startAt === undefined || endAt === undefined || startAt >= endAt) {
                     throw new Error('開始・終了日時が正しくありません');
                 }
                 option.timeSpecifiedOption = {
@@ -237,12 +224,7 @@ export function ManualReservePage(): ReactNode {
             return '追加';
         },
         onSuccess: async action => {
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['reserve', reserveId] }),
-                queryClient.invalidateQueries({ queryKey: ['reserves'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserve-lists'] }),
-                queryClient.invalidateQueries({ queryKey: ['reserve-counts'] }),
-            ]);
+            await Promise.all([invalidateReserveQueries(queryClient), queryClient.invalidateQueries({ queryKey: ['reserve', reserveId] })]);
             creationCompleted.current = true;
             historySnapshot.current = null;
             clearManualReserveHistory(location.key);

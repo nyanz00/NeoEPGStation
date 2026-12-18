@@ -245,7 +245,10 @@ test('history refresh button remains enabled during background fetching and disa
             refetch: async () => {},
         };
         const page = loadSource('client/src/pages/WatchHistoryPage.tsx', {
-            react: { useRef: value => ({ current: value }) },
+            react: {
+                useRef: value => ({ current: value }),
+                useEffect: effect => effect(),
+            },
             'react-router-dom': { useNavigate: () => () => {} },
             '@tanstack/react-query': {
                 useQueryClient: () => ({}),

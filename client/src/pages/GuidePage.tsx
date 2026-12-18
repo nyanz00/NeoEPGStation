@@ -10,6 +10,7 @@ import RefreshOutlined from '@mui/icons-material/RefreshOutlined';
 import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import SettingsOutlined from '@mui/icons-material/SettingsOutlined';
 import {
+    Alert,
     Box,
     Button,
     Checkbox,
@@ -37,15 +38,18 @@ import {
     useMediaQuery,
     useTheme,
 } from '@mui/material';
+import { getContrastRatio } from '@mui/material/styles';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ChannelScheduleOption, ChannelType, ManualReserveOption, ReserveListItem, ScheduleChannleItem, ScheduleOption, ScheduleProgramItem } from '../../../api';
 import { type MouseEvent as ReactMouseEvent, type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
+import { createPath, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { LinkifiedProgramText } from '../components/LinkifiedProgramText';
 import { OnAirSelectStreamDialog } from '../components/OnAirSelectStreamDialog';
 import { ProgramDialogTitle, programDialogCloseTop, programDialogTitleBottomPadding } from '../components/ProgramDialogTitle';
 import { ProgramBroadcastDetails } from '../components/ProgramBroadcastDetails';
+import { ReserveChangeButton } from '../components/ReserveChangeButton';
+import { TruncatedNameChip } from '../components/TruncatedNameChip';
 import { UserSelector } from '../components/UserSelector';
 import { api } from '../core/api/queries';
 import { isDefaultVisibleChannel } from '../core/channels';
@@ -54,6 +58,17 @@ import { formatGuideTime, formatJstDateLabel, getJstHour, jstDateAndHourToEpoch,
 import { useNotifications } from '../core/notifications/Notifications';
 import { channelTypeLabel, createProgramSearchKeyword, genreNames, normalizeChannelFilter } from '../core/program';
 import { withBasePath } from '../core/path';
+import { createProgramSearchPath } from '../core/search/route';
+import {
+    invalidateReserveQueries,
+    removeReserveByKind,
+    reserveChangeCopy,
+    reserveEntryChangeKind,
+    type ReserveKind,
+    reserveKindLabel,
+    reserveSecondaryLabel,
+    reserveSummaryLabel,
+} from '../core/reserves';
 import { loadGuideScrollPosition, rememberGuideScrollPosition } from '../core/scrollRestoration';
 import { useActiveUser, type ActiveUserId } from '../core/storage/activeUser';
 import {
@@ -70,7 +85,6 @@ import {
 import { useSettings } from '../core/storage/settings';
 import { GuideDomRenderer } from '../guide/GuideDomRenderer';
 
-type ReserveKind = 'normal' | 'conflict' | 'skip' | 'overlap';
 export interface ProgramReserveEntry {
     kind: ReserveKind;
     item: ReserveListItem;
@@ -107,6 +121,7 @@ const hourColors = [
     '#9e2ffc',
     '#852ffc',
 ] as const;
+const hourTextColors = hourColors.map(background => (getContrastRatio(background, '#fff') >= 4.5 ? '#fff' : '#000'));
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const SINGLE_STATION_DAYS = 8;
@@ -185,21 +200,6 @@ export function reserveIndex(
     return result;
 }
 
-function reserveLabel(kind: ReserveKind): string {
-    return { normal: '予約', conflict: '競合', skip: '除外', overlap: '重複' }[kind];
-}
-
-function reserveSecondaryLabel(reserve: ProgramReserve): string | undefined {
-    const secondaryKinds = Array.from(new Set(reserve.entries.map(entry => entry.kind))).filter(kind => kind !== reserve.primary.kind);
-    if (secondaryKinds.length === 0) return undefined;
-    return secondaryKinds.map(kind => `${reserveLabel(kind)}あり`).join('・');
-}
-
-function reserveSummaryLabel(reserve: ProgramReserve): string {
-    const secondary = reserveSecondaryLabel(reserve);
-    return secondary === undefined ? reserveLabel(reserve.primary.kind) : `${reserveLabel(reserve.primary.kind)}＋${secondary}`;
-}
-
 function GuideChannelHeader({
     channel,
     size,
@@ -240,7 +240,7 @@ function GuideChannelHeader({
                 gap: '3px',
                 boxSizing: 'border-box',
                 bgcolor: dark ? '#393e46' : '#999',
-                color: '#fff',
+                color: dark ? '#fff' : '#202124',
                 borderTop: 0,
                 borderBottom: 0,
                 borderLeft: `1px solid ${borderColor}`,
@@ -250,7 +250,7 @@ function GuideChannelHeader({
                 fontSize: size.channelFontsize,
                 fontWeight: 700,
                 cursor: 'pointer',
-                '&:focus-visible': { outline: '2px solid #90caf9', outlineOffset: -2 },
+                '&:focus-visible': { outline: `2px solid ${dark ? '#90caf9' : '#202124'}`, outlineOffset: -2 },
             }}
         >
             <Box sx={{ minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -279,7 +279,7 @@ function GuideChannelHeader({
                         />
                     )}
                 </Box>
-                <Typography component="span" sx={{ ml: '4px', fontSize: 12, fontWeight: 700, lineHeight: 1, color: 'rgba(255,255,255,.86)', letterSpacing: 0 }}>
+                <Typography component="span" sx={{ ml: '4px', fontSize: 12, fontWeight: 700, lineHeight: 1, letterSpacing: 0 }}>
                     {channelTypeLabel(channel.channelType)}
                 </Typography>
             </Box>
@@ -308,7 +308,7 @@ function GuideDateHeader({ startAt, size, dark }: { startAt: number; size: Guide
                 placeItems: 'center',
                 boxSizing: 'border-box',
                 bgcolor: dark ? '#393e46' : '#999',
-                color: '#fff',
+                color: dark ? '#fff' : '#202124',
                 borderLeft: `1px solid ${borderColor}`,
                 borderRight: `1px solid ${borderColor}`,
             }}
@@ -322,11 +322,15 @@ export function GuideProgramDialog({
     program,
     channel,
     reserve,
+    reserveStatus,
+    onRetryReserveStatus,
     onClose,
 }: {
     program: ScheduleProgramItem | null;
     channel: ScheduleChannleItem | null;
     reserve?: ProgramReserve;
+    reserveStatus: 'pending' | 'error' | 'success';
+    onRetryReserveStatus: () => Promise<unknown>;
     onClose: (programId?: number) => void;
 }): ReactNode {
     const activeUser = useActiveUser();
@@ -336,8 +340,10 @@ export function GuideProgramDialog({
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const initialDialogSettings = useMemo(() => loadGuideProgramDialogSettings(), []);
+    const reserveStatusReady = reserveStatus === 'success';
     const reservationUsers = useQuery({ queryKey: ['users'], queryFn: api.getUsers, enabled: program !== null && reserve !== undefined });
     const actionableReserve = typeof activeUser === 'number' ? reserve?.entries.find(entry => entry.item.userId === activeUser) : undefined;
+    const hasMixedReserveKinds = reserve !== undefined && new Set(reserve.entries.map(entry => entry.kind)).size > 1;
     const [userId, setUserId] = useState<ActiveUserId>(typeof activeUser === 'number' ? activeUser : null);
     const [encodeMode, setEncodeMode] = useState(initialDialogSettings.encode === 'TS' ? '' : initialDialogSettings.encode);
     const [deleteOriginal, setDeleteOriginal] = useState(initialDialogSettings.isDeleteOriginalAfterEncode);
@@ -366,11 +372,7 @@ export function GuideProgramDialog({
 
     const finish = async (programId: number): Promise<void> => {
         onClose(programId);
-        await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ['reserve-lists'] }),
-            queryClient.invalidateQueries({ queryKey: ['reserves'] }),
-            queryClient.invalidateQueries({ queryKey: ['reserve-counts'] }),
-        ]);
+        await invalidateReserveQueries(queryClient);
     };
     const add = useMutation({
         mutationFn: async () => {
@@ -385,48 +387,41 @@ export function GuideProgramDialog({
             notify(`${selectedProgram.name}を予約しました`, 'success');
             await finish(selectedProgram.id);
         },
-        onError: error => notify(`予約に失敗しました: ${error.message}`, 'error'),
+        onError: async error => {
+            notify(`予約の結果を確認できませんでした: ${error.message}`, 'error');
+            await onRetryReserveStatus();
+        },
     });
     const remove = useMutation({
-        mutationFn: async () => {
-            if (actionableReserve === undefined || program === null) return null;
-            const selectedProgramId = program.id;
-            const successMessage =
-                actionableReserve.kind === 'skip'
-                    ? '除外から予約に戻しました'
-                    : actionableReserve.kind === 'overlap'
-                      ? '重複状態を解除して予約に戻しました'
-                      : '予約をキャンセルしました';
-            if (actionableReserve.kind === 'skip') await api.removeReserveSkip(actionableReserve.item.reserveId);
-            else if (actionableReserve.kind === 'overlap') await api.removeReserveOverlap(actionableReserve.item.reserveId);
-            else await api.cancelReserve(actionableReserve.item.reserveId);
-            return { id: selectedProgramId, message: successMessage };
+        mutationFn: async ({ entry, programId }: { entry: ProgramReserveEntry; programId: number }) => {
+            await removeReserveByKind(api, entry.item.reserveId, entry.kind);
+            return { id: programId, message: reserveChangeCopy[reserveEntryChangeKind(entry.kind, entry.item.ruleId)].success };
         },
         onSuccess: async result => {
-            if (result === null) return;
             notify(result.message, 'success');
             await finish(result.id);
         },
-        onError: error => notify(`予約の変更に失敗しました: ${error.message}`, 'error'),
+        onError: async error => {
+            notify(`予約の変更結果を確認できませんでした: ${error.message}`, 'error');
+            await onRetryReserveStatus();
+        },
     });
     const openRelatedSearch = (): void => {
         if (program === null) return;
-        const params = new URLSearchParams({ keyword: createProgramSearchKeyword(program.name), auto: '1' });
-        if (settings.isIncludeChannelIdWhenSearching) params.set('channelId', program.channelId.toString(10));
-        if (settings.isIncludeGenreWhenSearching) {
-            const genres = [
-                [program.genre1, program.subGenre1],
-                [program.genre2, program.subGenre2],
-                [program.genre3, program.subGenre3],
-            ] as const;
-            const genre = genres.find(([value]) => value !== undefined);
-            if (genre?.[0] !== undefined) {
-                params.set('genre', genre[0].toString(10));
-                if (genre[1] !== undefined) params.set('subGenre', genre[1].toString(10));
-            }
-        }
+        const genres = [
+            [program.genre1, program.subGenre1],
+            [program.genre2, program.subGenre2],
+            [program.genre3, program.subGenre3],
+        ] as const;
+        const genre = settings.isIncludeGenreWhenSearching ? genres.find(([value]) => value !== undefined) : undefined;
+        const path = createProgramSearchPath({
+            keyword: createProgramSearchKeyword(program.name),
+            channelIds: settings.isIncludeChannelIdWhenSearching ? [program.channelId] : undefined,
+            genre: genre?.[0],
+            subGenre: genre?.[1],
+        });
         onClose(program.id);
-        void navigate(`/search?${params.toString()}`);
+        void navigate(path);
     };
 
     return (
@@ -507,7 +502,16 @@ export function GuideProgramDialog({
                                 bgcolor: 'action.hover',
                             }}
                         >
-                            {reserve === undefined ? (
+                            {!reserveStatusReady ? (
+                                <Alert severity={reserveStatus === 'error' ? 'warning' : 'info'} sx={{ width: '100%', py: 0 }}>
+                                    {reserveStatus === 'error' ? '予約情報を取得できないため、予約操作を一時的に無効にしています。' : '予約情報を取得しています…'}
+                                    {reserveStatus === 'error' && (
+                                        <Button color="inherit" size="small" onClick={() => void onRetryReserveStatus()}>
+                                            再試行
+                                        </Button>
+                                    )}
+                                </Alert>
+                            ) : reserve === undefined ? (
                                 <Stack spacing={0.5} sx={{ '& .MuiCheckbox-root': { py: 0.5 }, '& .MuiInputLabel-root': { mb: 0.5 } }}>
                                     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: { xs: 1, sm: 2 } }}>
                                         <FormControl size="small" fullWidth>
@@ -561,7 +565,14 @@ export function GuideProgramDialog({
                                             : reservationUsers.isPending
                                               ? 'ユーザー読込中…'
                                               : (reservationUserName ?? (entry.item.userId === undefined ? 'ユーザー未指定' : `ユーザーID: ${entry.item.userId}`));
-                                        return <Chip key={`${entry.kind}-${entry.item.reserveId}`} variant="outlined" label={`${userLabel}・${reserveLabel(entry.kind)}`} />;
+                                        return (
+                                            <TruncatedNameChip
+                                                key={`${entry.kind}-${entry.item.reserveId}`}
+                                                name={userLabel}
+                                                suffix={hasMixedReserveKinds ? reserveKindLabel(entry.kind) : undefined}
+                                                variant="outlined"
+                                            />
+                                        );
                                     })}
                                     {actionableReserve === undefined && (
                                         <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>
@@ -591,7 +602,8 @@ export function GuideProgramDialog({
                         <Button color="inherit" onClick={() => onClose(program.id)}>
                             閉じる
                         </Button>
-                        {(reserve === undefined || actionableReserve !== undefined) &&
+                        {reserveStatusReady &&
+                            (reserve === undefined || actionableReserve !== undefined) &&
                             (actionableReserve?.item.ruleId === undefined ? (
                                 <Button
                                     color="inherit"
@@ -619,18 +631,23 @@ export function GuideProgramDialog({
                                     編集
                                 </Button>
                             ))}
-                        {reserve === undefined ? (
-                            <Button variant="contained" startIcon={<EventAvailableOutlined />} disabled={add.isPending || typeof userId !== 'number'} onClick={() => add.mutate()}>
+                        {reserveStatusReady && reserve === undefined ? (
+                            <Button
+                                variant="contained"
+                                startIcon={<EventAvailableOutlined />}
+                                disabled={add.isPending || remove.isPending || typeof userId !== 'number'}
+                                onClick={() => add.mutate()}
+                            >
                                 予約
                             </Button>
-                        ) : actionableReserve !== undefined && actionableReserve.kind !== 'conflict' ? (
-                            <Button color="error" disabled={remove.isPending} onClick={() => remove.mutate()}>
-                                {actionableReserve?.kind === 'skip' || actionableReserve?.kind === 'overlap'
-                                    ? '解除'
-                                    : actionableReserve?.item.ruleId === undefined
-                                      ? '削除'
-                                      : '除外'}
-                            </Button>
+                        ) : reserveStatusReady && actionableReserve !== undefined && actionableReserve.kind !== 'conflict' ? (
+                            <ReserveChangeButton
+                                key={`${program.id}-${actionableReserve.item.reserveId}-${actionableReserve.kind}-${actionableReserve.item.ruleId ?? ''}`}
+                                kind={reserveEntryChangeKind(actionableReserve.kind, actionableReserve.item.ruleId)}
+                                programName={program.name}
+                                pending={remove.isPending || add.isPending}
+                                onConfirm={() => remove.mutateAsync({ entry: actionableReserve, programId: program.id })}
+                            />
                         ) : null}
                     </DialogActions>
                 </>
@@ -1021,7 +1038,10 @@ export function GuidePage(): ReactNode {
         setTimeAnchor(null);
     };
     const saveGenres = (): void => {
-        saveGuideGenreSettings(genreDraft);
+        if (!saveGuideGenreSettings(genreDraft)) {
+            notify('表示ジャンルを保存できませんでした。ブラウザーの保存領域を確認してください。', 'error');
+            return;
+        }
         setGenres({ ...genreDraft });
         setGenreDialogOpen(false);
     };
@@ -1100,7 +1120,7 @@ export function GuidePage(): ReactNode {
                                     </FormControl>
                                     <IconButton
                                         aria-label="放送局を絞り込み"
-                                        color={channelFilter.trim().length > 0 ? 'secondary' : 'inherit'}
+                                        data-page-header-selected={channelFilter.trim().length > 0 ? 'secondary' : undefined}
                                         onClick={event => setFilterAnchor(event.currentTarget)}
                                     >
                                         <SearchOutlined />
@@ -1151,14 +1171,17 @@ export function GuidePage(): ReactNode {
                         </Button>
                     </Stack>
                 </Box>
-            ) : schedules.isPending || reserveLists.isPending ? (
+            ) : schedules.isPending ? (
                 <Box sx={{ minHeight: 400, display: 'grid', placeItems: 'center' }}>
                     <CircularProgress />
                 </Box>
-            ) : schedules.isError || reserveLists.isError ? (
-                <Typography color="error" sx={{ p: 3 }}>
-                    番組表を取得できませんでした
-                </Typography>
+            ) : schedules.isError ? (
+                <Stack spacing={1.5} sx={{ minHeight: 400, alignItems: 'center', justifyContent: 'center', p: 3 }}>
+                    <Typography color="error">番組表を取得できませんでした: {schedules.error.message}</Typography>
+                    <Button variant="outlined" startIcon={<RefreshOutlined />} disabled={schedules.isFetching} onClick={() => void schedules.refetch()}>
+                        再試行
+                    </Button>
+                </Stack>
             ) : (displayedSchedules?.length ?? 0) === 0 ? (
                 <Typography color="text.secondary" sx={{ py: 8, textAlign: 'center' }}>
                     番組情報はありません
@@ -1181,6 +1204,19 @@ export function GuidePage(): ReactNode {
                         bgcolor: settings.isForceDisableDarkThemeForGuide ? '#fff' : 'background.default',
                     }}
                 >
+                    {reserveLists.isError && (
+                        <Alert
+                            severity="warning"
+                            action={
+                                <Button color="inherit" size="small" onClick={() => void reserveLists.refetch()}>
+                                    再試行
+                                </Button>
+                            }
+                            sx={{ position: 'sticky', top: 0, zIndex: 20, borderRadius: 0 }}
+                        >
+                            予約情報を取得できませんでした。予約を変更するには再試行してください。
+                        </Alert>
+                    )}
                     <Box sx={{ width: size.timescaleWidth + guideWidth, minWidth: '100%', height: size.channelHeight + durationHeight }}>
                         <Box sx={{ position: 'sticky', top: 0, zIndex: 6, display: 'flex', width: size.timescaleWidth + guideWidth, height: size.channelHeight }}>
                             <Box
@@ -1190,8 +1226,8 @@ export function GuidePage(): ReactNode {
                                     zIndex: 7,
                                     width: size.timescaleWidth,
                                     flex: `0 0 ${size.timescaleWidth}px`,
-                                    bgcolor: '#282d34',
-                                    borderRight: '1px solid rgba(255,255,255,.18)',
+                                    bgcolor: guideDark ? '#282d34' : '#999',
+                                    borderRight: `1px solid ${guideDark ? 'rgba(255,255,255,.18)' : '#ccc'}`,
                                 }}
                             />
                             {filteredSchedules?.map((schedule, index) =>
@@ -1211,7 +1247,6 @@ export function GuidePage(): ReactNode {
                                     width: size.timescaleWidth,
                                     flex: `0 0 ${size.timescaleWidth}px`,
                                     height: durationHeight,
-                                    color: '#fff',
                                 }}
                             >
                                 {Array.from({ length: guideHours }, (_, index) => {
@@ -1222,6 +1257,7 @@ export function GuidePage(): ReactNode {
                                             sx={{
                                                 height: size.timescaleHeight,
                                                 bgcolor: hourColors[hour],
+                                                color: hourTextColors[hour],
                                                 borderBottom: '1px solid rgba(255,255,255,.4)',
                                                 display: 'flex',
                                                 justifyContent: 'center',
@@ -1347,7 +1383,7 @@ export function GuidePage(): ReactNode {
                 <MenuItem
                     onClick={() => {
                         setMenuAnchor(null);
-                        void navigate('/guide/setting');
+                        void navigate('/guide/setting', { state: { appBack: createPath(location) } });
                     }}
                 >
                     <ListItemIcon>
@@ -1357,7 +1393,7 @@ export function GuidePage(): ReactNode {
                 </MenuItem>
             </Menu>
 
-            <Dialog open={genreDialogOpen} onClose={() => setGenreDialogOpen(false)} fullWidth maxWidth="xs">
+            <Dialog open={genreDialogOpen} onClose={() => setGenreDialogOpen(false)} fullWidth maxWidth="xs" slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}>
                 <DialogTitle>表示ジャンル</DialogTitle>
                 <DialogContent dividers>
                     {genreNames.map((name, index) => (
@@ -1379,9 +1415,17 @@ export function GuidePage(): ReactNode {
                 program={selected?.program ?? null}
                 channel={selected?.channel ?? null}
                 reserve={selected === null ? undefined : reserves.get(selected.program.id)}
+                reserveStatus={reserveLists.status}
+                onRetryReserveStatus={reserveLists.refetch}
                 onClose={closeSelectedProgram}
             />
-            <OnAirSelectStreamDialog channel={onAirChannel} config={config.data} settings={settings} onClose={() => setOnAirChannel(null)} onWatch={path => void navigate(path)} />
+            <OnAirSelectStreamDialog
+                channel={onAirChannel}
+                config={config.data}
+                settings={settings}
+                onClose={() => setOnAirChannel(null)}
+                onWatch={path => void navigate(path, { state: { appBack: createPath(location) } })}
+            />
         </>
     );
 }

@@ -31,7 +31,7 @@ import ExpandMoreOutlined from '@mui/icons-material/ExpandMoreOutlined';
 import { useQuery } from '@tanstack/react-query';
 import type { ChannelId, ChannelType, ReserveItem, RuleSearchOption, ScheduleProgramItem } from '../../../api';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { ChannelSelector } from '../components/ChannelSelector';
 import { DateTextInput, TimeTextInput } from '../components/DateTimeInput';
@@ -41,12 +41,10 @@ import { api } from '../core/api/queries';
 import { ruleEncodePriorityChannelIds } from '../core/channels';
 import { useNotifications } from '../core/notifications/Notifications';
 import { channelName, channelTypeLabel, formatProgramDate, formatProgramTime, genreNames, programDuration, searchableGenreItems, subGenreNames, weekItems } from '../core/program';
+import { reserveSummaryLabel } from '../core/reserves';
 import {
-    allKeywordFields,
-    animeKeywordFields,
     createDefaultSearchForm,
     fromSearchOption,
-    jstDateTimeToEpoch,
     type KeywordFields,
     normalizeSearchForm,
     searchPeriodError,
@@ -54,35 +52,11 @@ import {
     subGenreKey,
     toSearchOption,
 } from '../core/search/options';
+import { type AnimeReturnContext, parseProgramSearchRoute } from '../core/search/route';
 import { secondsToTime } from '../core/search/timeRule';
 import { clearSearchHistory, loadSearchHistory, saveSearchHistory } from '../core/storage/search';
 import { useSettings } from '../core/storage/settings';
-import { GuideProgramDialog, reserveIndex, type ProgramReserve } from './GuidePage';
-
-type AnimeReturnContext = {
-    annictId: number;
-    year?: number;
-    season?: 'winter' | 'spring' | 'summer' | 'autumn';
-    mode?: 'initial' | 'rerun';
-};
-
-function parseAnimeReturnContext(params: URLSearchParams): AnimeReturnContext | null {
-    if (params.get('origin') !== 'anime') return null;
-    const annictId = Number(params.get('annictId'));
-    if (!Number.isInteger(annictId) || annictId <= 0) return null;
-
-    const yearValue = params.get('year');
-    const year = yearValue !== null && /^\d{4}$/.test(yearValue) ? Number(yearValue) : undefined;
-    const seasonValue = params.get('season');
-    const season = seasonValue === 'winter' || seasonValue === 'spring' || seasonValue === 'summer' || seasonValue === 'autumn' ? seasonValue : undefined;
-    const mode = params.get('mode') === 'rerun' ? 'rerun' : params.get('mode') === 'initial' ? 'initial' : undefined;
-    return {
-        annictId,
-        ...(year !== undefined && year >= 2000 && year <= 2100 ? { year } : {}),
-        ...(season !== undefined ? { season } : {}),
-        ...(mode !== undefined ? { mode } : {}),
-    };
-}
+import { GuideProgramDialog, reserveIndex } from './GuidePage';
 
 function animeDetailReturnPath(context: AnimeReturnContext): string {
     const params = new URLSearchParams();
@@ -91,70 +65,6 @@ function animeDetailReturnPath(context: AnimeReturnContext): string {
     if (context.season !== undefined) params.set('season', context.season);
     const query = params.toString();
     return `/anime/${context.annictId}${query.length > 0 ? `?${query}` : ''}`;
-}
-
-function channelIdsFromParams(params: URLSearchParams): ChannelId[] {
-    return params
-        .getAll('channelId')
-        .map(value => Number(value))
-        .filter((value): value is ChannelId => Number.isInteger(value) && value > 0);
-}
-
-function weekFromParams(params: URLSearchParams): number {
-    const value = Number(params.get('week'));
-    return Number.isInteger(value) && value > 0 && value <= 0x7f ? value : 0x7f;
-}
-
-function dateFromParams(params: URLSearchParams, key: string): string {
-    const value = params.get(key);
-    if (value === null || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
-    return jstDateTimeToEpoch(value, '00:00') === undefined ? '' : value;
-}
-
-function genresFromParams(params: URLSearchParams): number[] {
-    return [
-        ...new Set(
-            params
-                .getAll('genre')
-                .map(value => Number(value))
-                .filter(value => Number.isInteger(value) && value >= 0 && value <= 15),
-        ),
-    ];
-}
-
-function subGenresFromParams(params: URLSearchParams, genres: number[]): string[] {
-    if (genres.length !== 1) return [];
-    return [
-        ...new Set(
-            params
-                .getAll('subGenre')
-                .map(value => Number(value))
-                .filter(value => Number.isInteger(value) && value >= 0 && value <= 15)
-                .map(subGenre => subGenreKey(genres[0], subGenre)),
-        ),
-    ];
-}
-
-function timeFromParams(params: URLSearchParams, key: string): string {
-    const value = params.get(key);
-    return value !== null && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : '';
-}
-
-function formFromParams(params: URLSearchParams): SearchFormState {
-    const genres = genresFromParams(params);
-    return {
-        ...createDefaultSearchForm(),
-        keyword: params.get('keyword') ?? '',
-        keywordFields: { ...(params.get('origin') === 'anime' ? animeKeywordFields : allKeywordFields) },
-        channelIds: channelIdsFromParams(params),
-        week: weekFromParams(params),
-        genres,
-        subGenres: subGenresFromParams(params, genres),
-        startDate: dateFromParams(params, 'startDate'),
-        startTime: timeFromParams(params, 'startTime'),
-        endDate: dateFromParams(params, 'endDate'),
-        endTime: timeFromParams(params, 'endTime'),
-    };
 }
 
 function KeywordOptions({ value, onChange }: { value: KeywordFields; onChange: (value: KeywordFields) => void }): ReactNode {
@@ -176,13 +86,6 @@ function KeywordOptions({ value, onChange }: { value: KeywordFields; onChange: (
             ))}
         </Stack>
     );
-}
-
-function reserveLabel(reserve: ProgramReserve): string {
-    const labels = { normal: '予約済み', conflict: '競合', skip: '除外', overlap: '重複' } as const;
-    const primary = reserve.primary.kind;
-    const secondary = Array.from(new Set(reserve.entries.map(entry => entry.kind))).filter(kind => kind !== primary);
-    return secondary.length === 0 ? labels[primary] : `${labels[primary]}＋${secondary.map(kind => `${labels[kind]}あり`).join('・')}`;
 }
 
 function timeReserveStatus(item: ReserveItem): { label: string; color: 'error' | 'default' | 'primary' } | null {
@@ -230,27 +133,23 @@ function timeRuleScheduleLabel(option: RuleSearchOption): string {
 
 export function SearchPage(): ReactNode {
     const settings = useSettings();
-    const [params] = useSearchParams();
     const location = useLocation();
     const navigationType = useNavigationType();
     const navigate = useNavigate();
-    const parsedRuleId = Number(params.get('ruleId') ?? params.get('rule'));
-    const ruleId = Number.isInteger(parsedRuleId) && parsedRuleId > 0 ? parsedRuleId : null;
-    const animeReturnContext = parseAnimeReturnContext(params);
+    const { form: routeForm, ruleId, autoSearch, animeReturnContext } = useMemo(() => parseProgramSearchRoute(new URLSearchParams(location.search)), [location.search]);
     const isAnimeSearch = animeReturnContext !== null;
     const animeReturnPath = animeReturnContext === null ? null : animeDetailReturnPath(animeReturnContext);
     const fromAnimeDetail = (location.state as { fromAnimeDetail?: boolean } | null)?.fromAnimeDetail === true;
-    const resetSearchRequested = (location.state as { resetPage?: string } | null)?.resetPage === 'search';
+    const resetSearchRequested = navigationType !== 'POP' && (location.state as { resetPage?: string } | null)?.resetPage === 'search';
     const routeSignature = `${location.key}:${location.search}:${resetSearchRequested ? 'reset' : 'normal'}`;
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig });
     const channels = useQuery({ queryKey: ['channels'], queryFn: api.getChannels, staleTime: 60_000 });
     const rule = useQuery({ queryKey: ['rule', ruleId], queryFn: () => api.getRule(ruleId!), enabled: ruleId !== null });
-    const [form, setForm] = useState<SearchFormState>(() => formFromParams(params));
+    const [form, setForm] = useState<SearchFormState>(routeForm);
     const [submittedOption, setSubmittedOption] = useState<RuleSearchOption | null>(null);
     const [searchRevision, setSearchRevision] = useState(0);
     const [selectedProgram, setSelectedProgram] = useState<ScheduleProgramItem | null>(null);
     const [selectedTimeReserve, setSelectedTimeReserve] = useState<ReserveItem | null>(null);
-    const [lastSelectedProgram, setLastSelectedProgram] = useState<ScheduleProgramItem | null>(null);
     const [ruleEditorOpen, setRuleEditorOpen] = useState(false);
     const [inputValidity, setInputValidity] = useState({ startDate: true, startTime: true, endDate: true, endTime: true });
     const [inputResetVersion, setInputResetVersion] = useState(0);
@@ -275,11 +174,7 @@ export function SearchPage(): ReactNode {
     const isRuleReady = ruleId !== null && readyRuleRouteSignature === routeSignature && rule.data !== undefined;
     const isTimeRule = isRuleReady && rule.data.isTimeSpecification === true;
 
-    const historyForm = submittedOption === null ? form : normalizeSearchForm(form);
-    historySnapshot.current = {
-        form: historyForm,
-        submittedOption: submittedOption === null ? null : toSearchOption(historyForm),
-    };
+    historySnapshot.current = { form, submittedOption };
 
     const searchPrograms = useQuery({
         queryKey: ['schedule-search', submittedOption, settings.isHalfWidthDisplayed, settings.searchLength, searchRevision],
@@ -309,14 +204,13 @@ export function SearchPage(): ReactNode {
         initializedRouteSignature.current = routeSignature;
 
         const restored = !resetSearchRequested && navigationType === 'POP' && ruleId === null ? loadSearchHistory(location.key, location.search) : null;
-        const nextForm = restored?.form ?? formFromParams(new URLSearchParams(location.search));
+        const nextForm = restored?.form ?? routeForm;
         if (resetSearchRequested) clearSearchHistory(location.key);
         setForm(nextForm);
         setSubmittedOption(restored?.submittedOption ?? null);
         setSearchRevision(current => current + 1);
         setSelectedProgram(null);
         setSelectedTimeReserve(null);
-        setLastSelectedProgram(null);
         setRuleEditorOpen(false);
         setInputValidity({ startDate: true, startTime: true, endDate: true, endTime: true });
         setInputResetVersion(current => current + 1);
@@ -330,7 +224,7 @@ export function SearchPage(): ReactNode {
             window.scrollTo({ top: 0, behavior: 'smooth' });
             window.requestAnimationFrame(() => keywordInputRef.current?.focus({ preventScroll: true }));
         }
-    }, [location.key, location.search, navigationType, resetSearchRequested, routeSignature, ruleId]);
+    }, [location.key, location.search, navigationType, resetSearchRequested, routeForm, routeSignature, ruleId]);
 
     useEffect(() => {
         if (readyRouteSignature !== routeSignature || !restoredSearchNeedsRefresh.current || submittedOption === null || isTimeRule) return;
@@ -406,7 +300,6 @@ export function SearchPage(): ReactNode {
         const normalized = normalizeSearchForm(nextForm);
         setForm(normalized);
         setSelectedProgram(null);
-        setLastSelectedProgram(null);
         shouldScrollToResults.current = scroll;
         setSubmittedOption(toSearchOption(normalized));
         setSearchRevision(current => current + 1);
@@ -432,7 +325,7 @@ export function SearchPage(): ReactNode {
     useEffect(() => {
         if (
             readyRouteSignature !== routeSignature ||
-            params.get('auto') !== '1' ||
+            !autoSearch ||
             ruleId !== null ||
             autoSearchStarted.current ||
             channels.data === undefined ||
@@ -442,7 +335,7 @@ export function SearchPage(): ReactNode {
             return;
         autoSearchStarted.current = true;
         runSearch(form, true);
-    }, [channels.data, config.data, form, params, readyRouteSignature, routeSignature, ruleId, runSearch]);
+    }, [autoSearch, channels.data, config.data, form, readyRouteSignature, routeSignature, ruleId, runSearch]);
 
     useEffect(() => {
         if (!reserveStatusReady || searchPrograms.dataUpdatedAt === 0 || !shouldScrollToResults.current) return;
@@ -492,7 +385,6 @@ export function SearchPage(): ReactNode {
         setSubmittedOption(null);
         setSearchRevision(current => current + 1);
         setSelectedProgram(null);
-        setLastSelectedProgram(null);
         setInputValidity({ startDate: true, startTime: true, endDate: true, endTime: true });
         setInputResetVersion(current => current + 1);
         channelTypesInitialized.current = true;
@@ -975,15 +867,11 @@ export function SearchPage(): ReactNode {
                                         key={program.id}
                                         variant="outlined"
                                         sx={{
-                                            // MuiCard's outlined style uses an !important divider color in the
-                                            // theme. Keep Vue's red reservation decoration from being replaced
-                                            // by that default color.
+                                            // Reservation state is an explicit local decoration. Leave the
+                                            // unreserved card on the shared outlined-card defaults so the
+                                            // light-theme edge setting remains effective.
                                             borderColor: theme =>
-                                                reserve?.primary.kind === 'conflict' || reserve?.primary.kind === 'normal'
-                                                    ? `${theme.palette.error.main} !important`
-                                                    : lastSelectedProgram?.id === program.id || reserve !== undefined
-                                                      ? 'primary.main'
-                                                      : 'divider',
+                                                reserve?.primary.kind === 'conflict' || reserve?.primary.kind === 'normal' ? theme.palette.error.main : undefined,
                                             borderWidth: reserve?.primary.kind === 'normal' || reserve?.primary.kind === 'conflict' ? 4 : 1,
                                             borderStyle: reserve?.primary.kind === 'conflict' ? 'dashed' : undefined,
                                             outline: theme =>
@@ -991,31 +879,20 @@ export function SearchPage(): ReactNode {
                                                     ? `3px ${reserve.primary.kind === 'conflict' ? 'dashed' : 'solid'} ${theme.palette.error.main}`
                                                     : undefined,
                                             outlineOffset: reserve?.primary.kind === 'normal' || reserve?.primary.kind === 'conflict' ? -4 : undefined,
-                                            ...(reserve?.primary.kind === 'normal' || reserve?.primary.kind === 'conflict'
-                                                ? {
-                                                      // The shared outlined-card override targets
-                                                      // `.MuiPaper-outlined` with equal importance. Increase
-                                                      // specificity as well so the reservation color wins.
-                                                      '&&.MuiPaper-outlined': {
-                                                          borderColor: theme => `${theme.palette.error.main} !important`,
-                                                      },
-                                                  }
-                                                : {}),
                                         }}
                                     >
-                                        <CardActionArea
-                                            onClick={() => {
-                                                setLastSelectedProgram(program);
-                                                setSelectedProgram(program);
-                                            }}
-                                        >
+                                        <CardActionArea onClick={() => setSelectedProgram(program)}>
                                             <CardContent>
                                                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                                                     <Typography variant="subtitle1" sx={{ flex: 1, fontWeight: 700 }}>
                                                         {program.name}
                                                     </Typography>
                                                     {reserve !== undefined && (
-                                                        <Chip size="small" color={reserve.primary.kind === 'conflict' ? 'error' : 'primary'} label={reserveLabel(reserve)} />
+                                                        <Chip
+                                                            size="small"
+                                                            color={reserve.primary.kind === 'conflict' ? 'error' : 'primary'}
+                                                            label={reserveSummaryLabel(reserve, '予約済み')}
+                                                        />
                                                     )}
                                                 </Stack>
                                                 <Typography variant="body2" color="text.secondary">
@@ -1088,6 +965,8 @@ export function SearchPage(): ReactNode {
                 program={reserveStatusReady ? selectedProgram : null}
                 channel={selectedProgram === null ? null : (channels.data?.find(channel => channel.id === selectedProgram.channelId) ?? null)}
                 reserve={selectedProgram === null ? undefined : reserves.get(selectedProgram.id)}
+                reserveStatus={reserveLists.status}
+                onRetryReserveStatus={reserveLists.refetch}
                 onClose={() => setSelectedProgram(null)}
             />
             <ReserveProgramDialog

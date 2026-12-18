@@ -39,15 +39,21 @@ import type { AnnictProgram, AnnictWorkDetail, AnnictWorkSummary, RuleSearchOpti
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
+import { readableLinkColor } from '../components/LinkifiedProgramText';
 import { PageSubHeader } from '../components/PageSubHeader';
+import { TruncatedNameChip } from '../components/TruncatedNameChip';
 import { type BulkRuleSaveResult, type BulkRuleTarget, RuleEditorDialog } from '../components/RuleEditorDialog';
 import { workStartDateValue } from '../core/animeReleaseSort';
-import { animeStationKey, annictLocalChannelIds, buildAnimeSearchOption, buildBulkAnimeSearchOption, localDateFromIso } from '../core/animeRules';
+import { animeProgramWeekMask, animeStationKey, annictLocalChannelIds, buildAnimeSearchOption, buildBulkAnimeSearchOption } from '../core/animeRules';
+import { reserveCountQueryOptions } from '../core/api/listQueries';
 import { api } from '../core/api/queries';
 import { isAudioVideoChannel, isPaidBroadcastChannel } from '../core/channels';
+import { JST_TIME_ZONE, jstDateTimeParts } from '../core/jst';
 import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
 import { rememberAppScrollPosition } from '../core/scrollRestoration';
+import { createProgramSearchPath } from '../core/search/route';
+import { useActiveUser } from '../core/storage/activeUser';
 import { clearAnimeReturnPosition, type AnimeSortOrder, loadAnimeReturnPosition, loadAnimeSortOrder, saveAnimeReturnPosition, saveAnimeSortOrder } from '../core/storage/anime';
 import { useSettings } from '../core/storage/settings';
 import { useViewerProfile } from '../core/storage/viewerProfile';
@@ -69,10 +75,9 @@ function MdiCheckBoldIcon(): ReactNode {
 }
 
 function currentSeason(): string {
-    const now = new Date();
-    now.setDate(now.getDate() + 7);
+    const [year, month] = jstDateTimeParts(Date.now() + 7 * 24 * 60 * 60 * 1_000).date.split('-');
     const names: SeasonName[] = ['winter', 'winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn'];
-    return `${now.getFullYear()}-${names[now.getMonth()]}`;
+    return `${year}-${names[Number(month) - 1]}`;
 }
 
 function isSeasonName(value: string | null): value is SeasonName {
@@ -255,6 +260,7 @@ function programDate(program: AnnictProgram): string {
         weekday: 'short',
         hour: '2-digit',
         minute: '2-digit',
+        timeZone: JST_TIME_ZONE,
     }).format(new Date(program.startedAt));
 }
 
@@ -281,7 +287,7 @@ function InfoItem({ label, children }: { label: string; children: ReactNode }): 
 
 function ExternalInfoLink({ href, children }: { href: string; children: ReactNode }): ReactNode {
     return (
-        <Link href={href} target="_blank" rel="noreferrer">
+        <Link href={href} target="_blank" rel="noreferrer" sx={{ color: readableLinkColor, textDecorationColor: 'currentColor' }}>
             {children}
         </Link>
     );
@@ -497,6 +503,8 @@ export function AnimePage(): ReactNode {
         refetchIntervalInBackground: false,
     });
     const viewerStatusIds = useMemo(() => works.data?.works.map(work => work.annictId) ?? [], [works.data?.works]);
+    const activeUser = useActiveUser();
+    const reservationUsers = useQuery({ queryKey: ['users'], queryFn: api.getUsers, enabled: status.data?.configured === true });
     const linkedRules = useQuery({
         queryKey: ['rules', 'anime-badges'],
         queryFn: async () => {
@@ -507,11 +515,19 @@ export function AnimePage(): ReactNode {
                 const page = await api.getRules({ type: 'normal', offset, limit });
                 rules.push(...page.rules);
             }
-            return rules.flatMap(rule => (rule.annictId === undefined ? [] : [rule.annictId]));
+            return rules.flatMap(rule => (rule.annictId === undefined ? [] : [{ annictId: rule.annictId, userId: rule.userId }]));
         },
         enabled: status.data?.configured === true,
     });
-    const reservedWorkIds = useMemo(() => new Set(linkedRules.data ?? []), [linkedRules.data]);
+    const ownersByWork = useMemo(() => {
+        const owners = new Map<number, Set<number | undefined>>();
+        for (const { annictId, userId } of linkedRules.data ?? []) {
+            const ids = owners.get(annictId) ?? new Set<number | undefined>();
+            ids.add(userId);
+            owners.set(annictId, ids);
+        }
+        return owners;
+    }, [linkedRules.data]);
     const viewerStatuses = useQuery({
         queryKey: ['annict', 'viewer-statuses', viewerProfile.profileId, viewerProfile.sessionToken, viewerStatusIds.join(',')],
         queryFn: () => api.getAnnictViewerStatuses(viewerStatusIds),
@@ -658,7 +674,10 @@ export function AnimePage(): ReactNode {
         if (!writeAvailable && watchingOnly) setWatchingOnly(false);
     }, [watchingOnly, writeAvailable]);
 
-    const years = useMemo(() => Array.from({ length: 7 }, (_, index) => new Date().getFullYear() + 1 - index), []);
+    const years = useMemo(() => {
+        const year = Number(jstDateTimeParts(Date.now()).date.slice(0, 4));
+        return Array.from({ length: 7 }, (_, index) => year + 1 - index);
+    }, []);
     const visibleWorks = useMemo(() => {
         const keyword = filterKeyword.normalize('NFKC').trim().toLocaleLowerCase('ja-JP');
         const filtered =
@@ -1016,6 +1035,11 @@ export function AnimePage(): ReactNode {
                                 ルール情報を取得できないため、予約済みバッジを更新できませんでした。
                             </Alert>
                         )}
+                        {reservationUsers.isError && ownersByWork.size > 0 && (
+                            <Alert severity="warning" action={<Button onClick={() => void reservationUsers.refetch()}>再試行</Button>}>
+                                予約ユーザー名を取得できませんでした。
+                            </Alert>
+                        )}
                         {animeListWaiting || revealedAnimeList.signature !== animeListSignature ? (
                             <Loading />
                         ) : works.error !== null && works.data === undefined ? (
@@ -1028,6 +1052,7 @@ export function AnimePage(): ReactNode {
                             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 1.5 }}>
                                 {visibleWorks.map(work => {
                                     const selected = selectedWorkIds.has(work.annictId);
+                                    const owners = ownersByWork.get(work.annictId);
                                     return (
                                         <Card
                                             variant="outlined"
@@ -1035,7 +1060,6 @@ export function AnimePage(): ReactNode {
                                             data-anime-work-id={work.annictId}
                                             sx={{
                                                 ...(selectionMode && {
-                                                    borderColor: selected ? 'primary.main' : 'divider',
                                                     bgcolor: selected ? 'action.selected' : undefined,
                                                     outline: selected ? 2 : 0,
                                                     outlineColor: 'primary.main',
@@ -1044,6 +1068,7 @@ export function AnimePage(): ReactNode {
                                             }}
                                         >
                                             <CardActionArea
+                                                component="div"
                                                 onClick={event => {
                                                     if (selectionMode) {
                                                         toggleWorkSelection(work.annictId);
@@ -1080,7 +1105,7 @@ export function AnimePage(): ReactNode {
                                                         touchAction: 'manipulation',
                                                     }),
                                                 }}
-                                                role={selectionMode ? 'checkbox' : undefined}
+                                                role={selectionMode ? 'checkbox' : 'button'}
                                                 aria-checked={selectionMode ? selected : undefined}
                                             >
                                                 <AnimeWorkImage
@@ -1105,10 +1130,24 @@ export function AnimePage(): ReactNode {
                                                     <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
                                                         {work.title}
                                                     </Typography>
-                                                    <Stack direction="row" spacing={0.75} sx={{ mt: 1 }}>
+                                                    <Stack direction="row" spacing={0.75} useFlexGap sx={{ mt: 1, flexWrap: 'wrap' }}>
                                                         {work.media && <Chip size="small" label={work.media} />}
                                                         {work.watchersCount !== undefined && <Chip size="small" variant="outlined" label={`${work.watchersCount}人`} />}
-                                                        {reservedWorkIds.has(work.annictId) && <Chip size="small" color="primary" label="予約済み" />}
+                                                        {typeof activeUser === 'number' && owners?.has(activeUser) && <Chip size="small" color="primary" label="予約済み" />}
+                                                        {owners &&
+                                                            Array.from(owners, userId => {
+                                                                if (userId === activeUser) return null;
+                                                                const name = reservationUsers.data?.users.find(user => user.id === userId)?.name;
+                                                                return (
+                                                                    <TruncatedNameChip
+                                                                        key={userId ?? 'unassigned'}
+                                                                        size="small"
+                                                                        variant="outlined"
+                                                                        name={name ?? (userId === undefined ? 'ユーザー未指定' : `ユーザーID: ${userId}`)}
+                                                                        suffix="予約済み"
+                                                                    />
+                                                                );
+                                                            })}
                                                     </Stack>
                                                 </CardContent>
                                             </CardActionArea>
@@ -1261,10 +1300,7 @@ export function AnimeDetailPage(): ReactNode {
     );
     const effectiveSearchChannelIds = selectedChannelIds.length > 0 ? selectedChannelIds : freeFallbackChannelIds;
     const selectedWeek = useMemo(
-        () =>
-            selectedSupplementalChannelIds.size > 0 || selectedUnscheduledChannels.length > 0
-                ? 0x7f
-                : selectedPrograms.reduce((value, program) => value | (1 << new Date(program.startedAt).getDay()), 0),
+        () => (selectedSupplementalChannelIds.size > 0 || selectedUnscheduledChannels.length > 0 ? 0x7f : animeProgramWeekMask(selectedPrograms)),
         [selectedPrograms, selectedUnscheduledChannels, selectedSupplementalChannelIds.size],
     );
     const titleOnlyFallback = firstPrograms.length === 0 && unscheduledChannels.length === 0 && selectedSupplementalChannelIds.size === 0;
@@ -1282,22 +1318,16 @@ export function AnimeDetailPage(): ReactNode {
 
     const openSearch = (): void => {
         if (work.data === undefined) return;
-        const params = new URLSearchParams({
-            keyword: searchOption.keyword ?? work.data.title,
-            week: String(searchOption.times?.[0]?.week ?? 0x7f),
-            origin: 'anime',
-            annictId: String(annictId),
-            genre: String(searchOption.genres?.[0]?.genre ?? 7),
-            auto: '1',
-            mode,
-        });
-        if (returnYear !== undefined) params.set('year', String(returnYear));
-        if (isSeasonName(returnSeason)) params.set('season', returnSeason);
         const searchStartAt = searchOption.searchPeriods?.[0]?.startAt;
-        const firstBroadcastDate = searchStartAt === undefined ? undefined : localDateFromIso(new Date(searchStartAt).toISOString());
-        if (firstBroadcastDate !== undefined) params.set('startDate', firstBroadcastDate);
-        searchOption.channelIds?.forEach(channelId => params.append('channelId', String(channelId)));
-        void navigate(`/search?${params.toString()}`, { state: { fromAnimeDetail: true } });
+        const path = createProgramSearchPath({
+            keyword: searchOption.keyword ?? work.data.title,
+            week: searchOption.times?.[0]?.week ?? 0x7f,
+            genre: searchOption.genres?.[0]?.genre ?? 7,
+            channelIds: searchOption.channelIds,
+            startDate: searchStartAt === undefined ? undefined : jstDateTimeParts(searchStartAt).date,
+            anime: { annictId, mode, year: returnYear, season: isSeasonName(returnSeason) ? returnSeason : undefined },
+        });
+        void navigate(path, { state: { fromAnimeDetail: true } });
     };
 
     const toggleStation = (key: string): void => {
@@ -1477,17 +1507,22 @@ export function AnimeDetailPage(): ReactNode {
                             annictPriorityChannelIds={annictLocalChannelIds(work.data?.programs ?? [], settings.annictExcludePaidChannels)}
                             annictId={annictId}
                             onClose={() => setRuleOpen(false)}
-                            onSaved={() => {
+                            onSaved={userId => {
                                 const returnParams = new URLSearchParams({ focus: String(annictId) });
                                 if (mode === 'rerun') returnParams.set('mode', 'rerun');
                                 if (returnYear !== undefined) returnParams.set('year', String(returnYear));
                                 if (isSeasonName(returnSeason)) returnParams.set('season', returnSeason);
                                 const returnPath = `/anime?${returnParams.toString()}`;
-                                void api
-                                    .getReserveCounts()
-                                    .then(counts => {
-                                        if (counts.conflicts > 0) navigate('/reserves?type=conflict');
-                                        else navigate(returnPath);
+                                void queryClient
+                                    .fetchQuery({
+                                        ...reserveCountQueryOptions({ type: 'conflict', userId, isHalfWidth: settings.isHalfWidthDisplayed }),
+                                        staleTime: 0,
+                                    })
+                                    .then(reserves => {
+                                        if (reserves.total > 0) {
+                                            const conflictParams = new URLSearchParams({ type: 'conflict', userId: String(userId) });
+                                            navigate(`/reserves?${conflictParams.toString()}`);
+                                        } else navigate(returnPath);
                                     })
                                     .catch(() => navigate(returnPath));
                             }}

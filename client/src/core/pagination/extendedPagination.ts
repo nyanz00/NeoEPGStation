@@ -6,6 +6,10 @@ export function mobileExtendedPages(count: number, page: number, availableWidth:
     return Array.from({ length: numberCount }, (_, index) => start + index);
 }
 
+export function parseListPage(value: string | null): number {
+    return parsePageJump(value ?? '', Number.MAX_SAFE_INTEGER) ?? 1;
+}
+
 export function parsePageJump(value: string, count: number): number | null {
     if (!/^\d+$/.test(value)) return null;
     const page = Number(value);

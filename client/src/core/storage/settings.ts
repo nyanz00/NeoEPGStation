@@ -181,6 +181,50 @@ export const defaultSettings: AppSettings = {
     isForceEnableSubtitleStroke: true,
 };
 
+function normalizeSharedSettings(value: Partial<AppSettings>, legacySubtitlePreferredKeywords: unknown[] = []): Partial<AppSettings> {
+    const threshold = Number(value.annictAutoWatchThresholdPercent);
+    return {
+        appIconSet: isAppIconSetId(value.appIconSet) ? value.appIconSet : defaultSettings.appIconSet,
+        isAppLogoLinkedToIcon: value.isAppLogoLinkedToIcon === true,
+        isAppLogoHidden: value.isAppLogoHidden === true,
+        themeColorPreset: isAppThemePresetId(value.themeColorPreset) ? value.themeColorPreset : defaultSettings.themeColorPreset,
+        customThemeColor: normalizeCustomThemeColor(value.customThemeColor),
+        isCustomCssEnabled: value.isCustomCssEnabled === true,
+        customCss: typeof value.customCss === 'string' ? value.customCss : '',
+        isShowVersionUpdateNotification: value.isShowVersionUpdateNotification !== false,
+        isAlwaysShowBroadcastDetails: value.isAlwaysShowBroadcastDetails === true,
+        sideNavigationOrder: normalizeSideNavigationOrder(value.sideNavigationOrder),
+        hiddenSideNavigationItems: normalizeHiddenSideNavigationItems(value.hiddenSideNavigationItems),
+        watchSubtitlePreferredKeywords: normalizeSubtitlePreferredKeywords(value.watchSubtitlePreferredKeywords, ...legacySubtitlePreferredKeywords),
+        watchWaitForPlaySubtitleExtraction: value.watchWaitForPlaySubtitleExtraction === true,
+        watchStreamingSubtitleSizePercent: normalizePercent(value.watchStreamingSubtitleSizePercent, 50, 250, 100),
+        watchStreamingSubtitleOpacityPercent: normalizePercent(value.watchStreamingSubtitleOpacityPercent, 0, 100, 100),
+        watchStreamingSubtitleOutlineSizePercent: normalizePercent(value.watchStreamingSubtitleOutlineSizePercent, 0, 300, 100),
+        watchStreamingSubtitleOutlineOpacityPercent: normalizePercent(value.watchStreamingSubtitleOutlineOpacityPercent, 0, 100, 100),
+        watchPlaySubtitleDanmaku: value.watchPlaySubtitleDanmaku === true,
+        watchStreamingSubtitleDanmaku: value.watchStreamingSubtitleDanmaku === true,
+        watchSelectSubtitleInPlayerSettings: value.watchSelectSubtitleInPlayerSettings === true,
+        watchDanmakuHighRefreshRate: value.watchDanmakuHighRefreshRate === true,
+        watchDanmakuFrameRateLimit: normalizeDanmakuFrameRateLimit(value.watchDanmakuFrameRateLimit),
+        watchPersistentBottomControls: value.watchPersistentBottomControls === true,
+        watchShowVolumePercent: value.watchShowVolumePercent !== false,
+        watchVolumeBoostEnabled: value.watchVolumeBoostEnabled === true,
+        watchVolumeBoostMaxPercent: normalizePercent(value.watchVolumeBoostMaxPercent, 100, 200, 150),
+        isHighlightRecordedOnReturn: value.isHighlightRecordedOnReturn !== false,
+        webkitPlaybackMode: value.webkitPlaybackMode === 'ios26' ? 'ios26' : 'standard',
+        annictSupplementalChannelIds: normalizeChannelIds(value.annictSupplementalChannelIds),
+        annictExcludePaidChannels: value.annictExcludePaidChannels === true,
+        annictAutoWatchThresholdPercent: Number.isFinite(threshold) && threshold >= 1 && threshold <= 100 ? Math.round(threshold) : defaultSettings.annictAutoWatchThresholdPercent,
+        isCheckUpdateThumbnailWhenCreateRule: value.isCheckUpdateThumbnailWhenCreateRule === true,
+        defaultRuleEncodeStartDelayMinutes: normalizeNonNegativeInteger(value.defaultRuleEncodeStartDelayMinutes, defaultSettings.defaultRuleEncodeStartDelayMinutes),
+        reservesLength: normalizeListLength(value.reservesLength, defaultSettings.reservesLength, 1_000),
+        recordingLength: normalizeListLength(value.recordingLength, defaultSettings.recordingLength, 1_000),
+        recordedLength: normalizeListLength(value.recordedLength, defaultSettings.recordedLength, 1_000),
+        searchLength: normalizeListLength(value.searchLength, defaultSettings.searchLength, 10_000),
+        rulesLength: normalizeListLength(value.rulesLength, defaultSettings.rulesLength, 1_000),
+    };
+}
+
 function loadSettings(): AppSettings {
     try {
         const saved = localStorage.getItem('settings');
@@ -204,7 +248,6 @@ function loadSettings(): AppSettings {
         const annictAutoWatchMode: AnnictAutoWatchMode = ['disabled', 'start', 'progress'].includes(String(parsed.annictAutoWatchMode))
             ? (parsed.annictAutoWatchMode as AnnictAutoWatchMode)
             : defaultSettings.annictAutoWatchMode;
-        const threshold = Number(parsed.annictAutoWatchThresholdPercent);
         let shouldUseRecordedDownloadURLScheme = parsed.shouldUseRecordedDownloadURLScheme ?? defaultSettings.shouldUseRecordedDownloadURLScheme;
         if (isAppleMobile && parsed.recordedDownloadURLScheme == null && localStorage.getItem(iosDownloadSchemeOptInMigrationKey) !== '1') {
             shouldUseRecordedDownloadURLScheme = false;
@@ -218,53 +261,11 @@ function loadSettings(): AppSettings {
         return {
             ...defaultSettings,
             ...parsed,
-            appIconSet: isAppIconSetId(parsed.appIconSet) ? parsed.appIconSet : defaultSettings.appIconSet,
-            isAppLogoLinkedToIcon: parsed.isAppLogoLinkedToIcon === true,
-            isAppLogoHidden: parsed.isAppLogoHidden === true,
             isHideRecordedThumbnailButton: parsed.isHideRecordedThumbnailButton === true,
-            isAlwaysShowBroadcastDetails: parsed.isAlwaysShowBroadcastDetails === true,
-            themeColorPreset: isAppThemePresetId(parsed.themeColorPreset) ? parsed.themeColorPreset : defaultSettings.themeColorPreset,
-            customThemeColor: normalizeCustomThemeColor(parsed.customThemeColor),
-            isCustomCssEnabled: parsed.isCustomCssEnabled === true,
-            customCss: typeof parsed.customCss === 'string' ? parsed.customCss : '',
             isShowInformationalChannels: showInformationalChannels,
-            isShowVersionUpdateNotification: parsed.isShowVersionUpdateNotification !== false,
-            sideNavigationOrder: normalizeSideNavigationOrder(parsed.sideNavigationOrder),
-            hiddenSideNavigationItems: normalizeHiddenSideNavigationItems(parsed.hiddenSideNavigationItems),
-            watchSubtitlePreferredKeywords: normalizeSubtitlePreferredKeywords(
-                parsed.watchSubtitlePreferredKeywords,
-                parsed.watchSubtitlePreferredKeyword,
-                parsed.watchPlaySubtitlePreferredKeyword,
-            ),
-            watchWaitForPlaySubtitleExtraction: parsed.watchWaitForPlaySubtitleExtraction === true,
-            watchStreamingSubtitleSizePercent: normalizePercent(parsed.watchStreamingSubtitleSizePercent, 50, 250, 100),
-            watchStreamingSubtitleOpacityPercent: normalizePercent(parsed.watchStreamingSubtitleOpacityPercent, 0, 100, 100),
-            watchStreamingSubtitleOutlineSizePercent: normalizePercent(parsed.watchStreamingSubtitleOutlineSizePercent, 0, 300, 100),
-            watchStreamingSubtitleOutlineOpacityPercent: normalizePercent(parsed.watchStreamingSubtitleOutlineOpacityPercent, 0, 100, 100),
-            watchPlaySubtitleDanmaku: parsed.watchPlaySubtitleDanmaku === true,
-            watchStreamingSubtitleDanmaku: parsed.watchStreamingSubtitleDanmaku === true,
-            watchSelectSubtitleInPlayerSettings: parsed.watchSelectSubtitleInPlayerSettings === true,
-            watchDanmakuHighRefreshRate: parsed.watchDanmakuHighRefreshRate === true,
-            watchDanmakuFrameRateLimit: normalizeDanmakuFrameRateLimit(parsed.watchDanmakuFrameRateLimit),
-            watchPersistentBottomControls: parsed.watchPersistentBottomControls === true,
-            watchShowVolumePercent: parsed.watchShowVolumePercent !== false,
-            watchVolumeBoostEnabled: parsed.watchVolumeBoostEnabled === true,
-            watchVolumeBoostMaxPercent: normalizePercent(parsed.watchVolumeBoostMaxPercent, 100, 200, 150),
-            isHighlightRecordedOnReturn: parsed.isHighlightRecordedOnReturn !== false,
-            webkitPlaybackMode: parsed.webkitPlaybackMode === 'ios26' ? 'ios26' : 'standard',
-            annictSupplementalChannelIds: normalizeChannelIds(parsed.annictSupplementalChannelIds),
-            annictExcludePaidChannels: parsed.annictExcludePaidChannels === true,
             annictAutoWatchMode,
-            annictAutoWatchThresholdPercent:
-                Number.isFinite(threshold) && threshold >= 1 && threshold <= 100 ? Math.round(threshold) : defaultSettings.annictAutoWatchThresholdPercent,
-            isCheckUpdateThumbnailWhenCreateRule: parsed.isCheckUpdateThumbnailWhenCreateRule === true,
-            defaultRuleEncodeStartDelayMinutes: normalizeNonNegativeInteger(parsed.defaultRuleEncodeStartDelayMinutes, defaultSettings.defaultRuleEncodeStartDelayMinutes),
             shouldUseRecordedDownloadURLScheme,
-            reservesLength: normalizeListLength(parsed.reservesLength, defaultSettings.reservesLength, 1_000),
-            recordingLength: normalizeListLength(parsed.recordingLength, defaultSettings.recordingLength, 1_000),
-            recordedLength: normalizeListLength(parsed.recordedLength, defaultSettings.recordedLength, 1_000),
-            searchLength: normalizeListLength(parsed.searchLength, defaultSettings.searchLength, 10_000),
-            rulesLength: normalizeListLength(parsed.rulesLength, defaultSettings.rulesLength, 1_000),
+            ...normalizeSharedSettings(parsed, [parsed.watchSubtitlePreferredKeyword, parsed.watchPlaySubtitlePreferredKeyword]),
         };
     } catch {
         return defaultSettings;
@@ -281,48 +282,9 @@ export const settingsStore = {
         return () => listeners.delete(listener);
     },
     save(value: AppSettings): void {
-        const threshold = Number(value.annictAutoWatchThresholdPercent);
         snapshot = {
             ...value,
-            appIconSet: isAppIconSetId(value.appIconSet) ? value.appIconSet : defaultSettings.appIconSet,
-            isAppLogoLinkedToIcon: value.isAppLogoLinkedToIcon === true,
-            isAppLogoHidden: value.isAppLogoHidden === true,
-            themeColorPreset: isAppThemePresetId(value.themeColorPreset) ? value.themeColorPreset : defaultSettings.themeColorPreset,
-            customThemeColor: normalizeCustomThemeColor(value.customThemeColor),
-            isCustomCssEnabled: value.isCustomCssEnabled === true,
-            customCss: typeof value.customCss === 'string' ? value.customCss : '',
-            isShowVersionUpdateNotification: value.isShowVersionUpdateNotification !== false,
-            isAlwaysShowBroadcastDetails: value.isAlwaysShowBroadcastDetails === true,
-            sideNavigationOrder: normalizeSideNavigationOrder(value.sideNavigationOrder),
-            hiddenSideNavigationItems: normalizeHiddenSideNavigationItems(value.hiddenSideNavigationItems),
-            watchSubtitlePreferredKeywords: normalizeSubtitlePreferredKeywords(value.watchSubtitlePreferredKeywords),
-            watchWaitForPlaySubtitleExtraction: value.watchWaitForPlaySubtitleExtraction === true,
-            watchStreamingSubtitleSizePercent: normalizePercent(value.watchStreamingSubtitleSizePercent, 50, 250, 100),
-            watchStreamingSubtitleOpacityPercent: normalizePercent(value.watchStreamingSubtitleOpacityPercent, 0, 100, 100),
-            watchStreamingSubtitleOutlineSizePercent: normalizePercent(value.watchStreamingSubtitleOutlineSizePercent, 0, 300, 100),
-            watchStreamingSubtitleOutlineOpacityPercent: normalizePercent(value.watchStreamingSubtitleOutlineOpacityPercent, 0, 100, 100),
-            watchPlaySubtitleDanmaku: value.watchPlaySubtitleDanmaku === true,
-            watchStreamingSubtitleDanmaku: value.watchStreamingSubtitleDanmaku === true,
-            watchSelectSubtitleInPlayerSettings: value.watchSelectSubtitleInPlayerSettings === true,
-            watchDanmakuHighRefreshRate: value.watchDanmakuHighRefreshRate === true,
-            watchDanmakuFrameRateLimit: normalizeDanmakuFrameRateLimit(value.watchDanmakuFrameRateLimit),
-            watchPersistentBottomControls: value.watchPersistentBottomControls === true,
-            watchShowVolumePercent: value.watchShowVolumePercent !== false,
-            watchVolumeBoostEnabled: value.watchVolumeBoostEnabled === true,
-            watchVolumeBoostMaxPercent: normalizePercent(value.watchVolumeBoostMaxPercent, 100, 200, 150),
-            isHighlightRecordedOnReturn: value.isHighlightRecordedOnReturn !== false,
-            webkitPlaybackMode: value.webkitPlaybackMode === 'ios26' ? 'ios26' : 'standard',
-            annictSupplementalChannelIds: normalizeChannelIds(value.annictSupplementalChannelIds),
-            annictExcludePaidChannels: value.annictExcludePaidChannels === true,
-            annictAutoWatchThresholdPercent:
-                Number.isFinite(threshold) && threshold >= 1 && threshold <= 100 ? Math.round(threshold) : defaultSettings.annictAutoWatchThresholdPercent,
-            isCheckUpdateThumbnailWhenCreateRule: value.isCheckUpdateThumbnailWhenCreateRule === true,
-            defaultRuleEncodeStartDelayMinutes: normalizeNonNegativeInteger(value.defaultRuleEncodeStartDelayMinutes, defaultSettings.defaultRuleEncodeStartDelayMinutes),
-            reservesLength: normalizeListLength(value.reservesLength, defaultSettings.reservesLength, 1_000),
-            recordingLength: normalizeListLength(value.recordingLength, defaultSettings.recordingLength, 1_000),
-            recordedLength: normalizeListLength(value.recordedLength, defaultSettings.recordedLength, 1_000),
-            searchLength: normalizeListLength(value.searchLength, defaultSettings.searchLength, 10_000),
-            rulesLength: normalizeListLength(value.rulesLength, defaultSettings.rulesLength, 1_000),
+            ...normalizeSharedSettings(value),
         };
         try {
             localStorage.setItem('settings', JSON.stringify(snapshot));

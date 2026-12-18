@@ -1,6 +1,5 @@
 import type { ChannelId, ChannelType, Genre, RuleSearchOption } from '../../../../api';
-
-const JST_OFFSET_MS = 9 * 60 * 60 * 1_000;
+import { jstDateTimeParts, jstDateTimeToEpoch } from '../jst';
 
 export interface KeywordFields {
     caseSensitive: boolean;
@@ -74,42 +73,6 @@ export function normalizeSearchForm(form: SearchFormState): SearchFormState {
     return keywordFields === form.keywordFields && ignoreFields === form.ignoreFields ? form : { ...form, keywordFields, ignoreFields };
 }
 
-function dateTimeParts(value: number): { date: string; time: string } {
-    const date = new Date(value + JST_OFFSET_MS);
-    const year = date.getUTCFullYear().toString(10).padStart(4, '0');
-    const month = (date.getUTCMonth() + 1).toString(10).padStart(2, '0');
-    const day = date.getUTCDate().toString(10).padStart(2, '0');
-    const hour = date.getUTCHours().toString(10).padStart(2, '0');
-    const minute = date.getUTCMinutes().toString(10).padStart(2, '0');
-    return { date: `${year}-${month}-${day}`, time: `${hour}:${minute}` };
-}
-
-export function jstDateTimeToEpoch(dateValue: string, timeValue: string): number | undefined {
-    const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateValue);
-    const timeMatch = /^(\d{2}):(\d{2})$/.exec(timeValue);
-    if (dateMatch === null || timeMatch === null) return undefined;
-    const year = Number(dateMatch[1]);
-    const month = Number(dateMatch[2]);
-    const day = Number(dateMatch[3]);
-    const hour = Number(timeMatch[1]);
-    const minute = Number(timeMatch[2]);
-    if (year < 1 || month < 1 || month > 12 || hour > 23 || minute > 59) return undefined;
-
-    const shifted = new Date(0);
-    shifted.setUTCFullYear(year, month - 1, day);
-    shifted.setUTCHours(hour, minute, 0, 0);
-    if (
-        shifted.getUTCFullYear() !== year ||
-        shifted.getUTCMonth() !== month - 1 ||
-        shifted.getUTCDate() !== day ||
-        shifted.getUTCHours() !== hour ||
-        shifted.getUTCMinutes() !== minute
-    ) {
-        return undefined;
-    }
-    return shifted.getTime() - JST_OFFSET_MS;
-}
-
 export function searchPeriodError(form: SearchFormState): string | null {
     const startAt = form.startDate.length === 0 ? undefined : jstDateTimeToEpoch(form.startDate, form.startTime || '00:00');
     const endAt = form.endDate.length === 0 ? undefined : jstDateTimeToEpoch(form.endDate, form.endTime || '23:59');
@@ -178,8 +141,8 @@ export function fromSearchOption(option: RuleSearchOption): SearchFormState {
     const wholeGenres = new Set((option.genres ?? []).filter(item => item.subGenre === undefined).map(item => item.genre));
     const startPeriod = option.searchPeriods?.[0]?.startAt;
     const endPeriod = option.searchPeriods?.[0]?.endAt;
-    const start = startPeriod === undefined || startPeriod === openSearchPeriodStartAt ? undefined : dateTimeParts(startPeriod);
-    const end = endPeriod === undefined || endPeriod === openSearchPeriodEndAt ? undefined : dateTimeParts(endPeriod);
+    const start = startPeriod === undefined || startPeriod === openSearchPeriodStartAt ? undefined : jstDateTimeParts(startPeriod);
+    const end = endPeriod === undefined || endPeriod === openSearchPeriodEndAt ? undefined : jstDateTimeParts(endPeriod);
     return {
         ...createDefaultSearchForm(),
         keyword: option.keyword ?? '',
