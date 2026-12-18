@@ -12,6 +12,7 @@ import {
     saveRecordedSelectStreamSettings,
     type RecordedStreamType,
 } from '../core/media/recorded';
+import { getDefaultQualityIndex } from '../core/media/defaultQuality';
 import { isDanmakuSubtitle, preferredSubtitleIndex } from '../core/media/subtitles';
 import type { AppSettings } from '../core/storage/settings';
 
@@ -22,12 +23,6 @@ interface RecordedSelectStreamDialogProps {
     settings: AppSettings;
     onClose: () => void;
     onWatch: (path: string) => void;
-}
-
-function initialMode(qualities: string[], settings: AppSettings, savedMode: number): number {
-    const preferred = settings.watchDefaultQuality === null ? -1 : qualities.indexOf(settings.watchDefaultQuality);
-    if (preferred >= 0) return preferred;
-    return Math.min(Math.max(savedMode, 0), Math.max(qualities.length - 1, 0));
 }
 
 function preferredSubtitle(subtitles: VideoSubtitle[], settings: AppSettings, saved: number | null): number | null {
@@ -78,7 +73,7 @@ export function RecordedSelectStreamDialog({ recordedId, video, config, settings
         const saved = loadRecordedSelectStreamSettings();
         const initial = options.find(option => option.type === saved.type) ?? options[0];
         setType(initial?.type ?? (video.type === 'ts' ? 'HLS-TS' : 'HLS'));
-        setMode(initial === undefined ? 0 : initialMode(initial.qualities, settings, saved.mode));
+        setMode(initial === undefined ? 0 : getDefaultQualityIndex(initial.qualities, settings.watchDefaultQuality, saved.mode));
     }, [options, settings, video]);
 
     useEffect(() => {
@@ -106,7 +101,7 @@ export function RecordedSelectStreamDialog({ recordedId, video, config, settings
     const changeType = (next: RecordedStreamType): void => {
         const nextOption = options.find(option => option.type === next);
         setType(next);
-        setMode(nextOption === undefined ? 0 : initialMode(nextOption.qualities, settings, 0));
+        setMode(nextOption === undefined ? 0 : getDefaultQualityIndex(nextOption.qualities, settings.watchDefaultQuality, 0));
     };
     const close = (): void => {
         saveRecordedSelectStreamSettings({

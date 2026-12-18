@@ -99,6 +99,7 @@ import type {
     VersionInfo,
 } from '../../../../api';
 import { apiClient } from './client';
+import { normalizeViewerProfilePassword } from '../viewerProfilePassword';
 
 export interface VideoAnalysisStream {
     index: number;
@@ -162,7 +163,7 @@ export const api = {
         return (await apiClient.post<{ profileId: number }>('/viewer-profiles', { tvUserId, ...(password === undefined ? {} : { password }) })).data.profileId;
     },
     async unlockViewerProfile(profileId: number, password: string): Promise<ViewerProfileSession> {
-        return (await apiClient.post<ViewerProfileSession>(`/viewer-profiles/${profileId}/unlock`, { password })).data;
+        return (await apiClient.post<ViewerProfileSession>(`/viewer-profiles/${profileId}/unlock`, { password: normalizeViewerProfilePassword(password) })).data;
     },
     async validateViewerProfileSession(profileId: number): Promise<boolean> {
         return (await apiClient.get<{ valid: boolean }>(`/viewer-profiles/${profileId}/session`)).data.valid;
@@ -407,8 +408,9 @@ export const api = {
     async createRecorded(option: CreateNewRecordedOption): Promise<RecordedId> {
         return (await apiClient.post<{ recordedId: RecordedId }>('/recorded', option)).data.recordedId;
     },
-    async deleteRecorded(recordedId: RecordedId): Promise<void> {
-        await apiClient.delete(`/recorded/${recordedId}`);
+    async deleteRecorded(recordedId: RecordedId, expectedVideoFileIds?: readonly number[]): Promise<void> {
+        const selection = expectedVideoFileIds?.length === 0 ? 'none' : expectedVideoFileIds?.join(',');
+        await apiClient.delete(`/recorded/${recordedId}`, { params: { expectedVideoFileIds: selection } });
     },
     async protectRecorded(recordedId: RecordedId): Promise<void> {
         await apiClient.put(`/recorded/${recordedId}/protect`);
@@ -475,10 +477,13 @@ export const api = {
     async getVideoSubtitles(videoFileId: VideoFileId): Promise<VideoSubtitles> {
         return (await apiClient.get<VideoSubtitles>(`/videos/${videoFileId}/subtitles`)).data;
     },
-    async getVideoSubtitleText(videoFileId: VideoFileId, subtitleIndex: number, range?: { startAt: number; duration: number }): Promise<VideoSubtitleText> {
+    async getVideoSubtitleText(videoFileId: VideoFileId, subtitleIndex: number, range?: { startAt: number; duration: number }, signal?: AbortSignal): Promise<VideoSubtitleText> {
         return (
             await apiClient.get<VideoSubtitleText>(`/videos/${videoFileId}/subtitles/${subtitleIndex}/text`, {
                 params: range,
+                signal,
+                // Full extraction runs during playback and can read the entire recording on slow storage.
+                timeout: range === undefined ? 120_000 : 30_000,
             })
         ).data;
     },

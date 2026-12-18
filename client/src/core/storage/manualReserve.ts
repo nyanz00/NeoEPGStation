@@ -1,4 +1,6 @@
 import type { ActiveUserId } from './activeUser';
+import { formatJstDateTimeInput, JST_TIME_ZONE } from '../jst';
+import { createSessionHistoryStore } from './sessionHistory';
 
 export interface ManualReserveDraftEncodeSetting {
     mode: string;
@@ -26,15 +28,12 @@ export interface ManualReserveDraftTimeSpecifiedState {
 }
 
 export interface ManualReserveHistorySnapshot {
+    timeZone?: typeof JST_TIME_ZONE;
     routeSearch: string;
     programId: number;
     state: ManualReserveDraftEditorState;
     timeSpecified: ManualReserveDraftTimeSpecifiedState;
 }
-
-const keyPrefix = 'manualReserveHistory:';
-const indexKey = 'manualReserveHistoryKeys';
-const maxEntries = 30;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -87,47 +86,27 @@ function isHistorySnapshot(value: unknown): value is ManualReserveHistorySnapsho
     );
 }
 
-function loadIndex(): string[] {
-    try {
-        const value = JSON.parse(sessionStorage.getItem(indexKey) ?? '[]') as unknown;
-        return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-    } catch {
-        return [];
-    }
-}
+const historyStore = createSessionHistoryStore<ManualReserveHistorySnapshot>('manualReserveHistory:', 'manualReserveHistoryKeys', isHistorySnapshot);
 
 export function loadManualReserveHistory(locationKey: string, routeSearch: string, programId: number): ManualReserveHistorySnapshot | null {
-    if (locationKey.length === 0) return null;
-    try {
-        const value = JSON.parse(sessionStorage.getItem(`${keyPrefix}${locationKey}`) ?? 'null') as unknown;
-        return isHistorySnapshot(value) && value.routeSearch === routeSearch && value.programId === programId ? value : null;
-    } catch {
-        return null;
-    }
+    const snapshot = historyStore.load(locationKey, value => value.routeSearch === routeSearch && value.programId === programId);
+    if (snapshot === null || snapshot.timeZone === JST_TIME_ZONE) return snapshot;
+    // Older drafts stored the browser's wall time. Preserve the instant they would have reserved.
+    const fromLocalTime = (value: string): string => {
+        const timestamp = Date.parse(value);
+        return Number.isFinite(timestamp) ? formatJstDateTimeInput(timestamp) : value;
+    };
+    return {
+        ...snapshot,
+        timeZone: JST_TIME_ZONE,
+        timeSpecified: { ...snapshot.timeSpecified, startAt: fromLocalTime(snapshot.timeSpecified.startAt), endAt: fromLocalTime(snapshot.timeSpecified.endAt) },
+    };
 }
 
 export function saveManualReserveHistory(locationKey: string, value: ManualReserveHistorySnapshot): void {
-    if (locationKey.length === 0) return;
-    try {
-        sessionStorage.setItem(`${keyPrefix}${locationKey}`, JSON.stringify(value));
-        const keys = loadIndex().filter(key => key !== locationKey);
-        keys.push(locationKey);
-        while (keys.length > maxEntries) {
-            const expired = keys.shift();
-            if (expired !== undefined) sessionStorage.removeItem(`${keyPrefix}${expired}`);
-        }
-        sessionStorage.setItem(indexKey, JSON.stringify(keys));
-    } catch {
-        // Manual reservation remains usable when session storage is unavailable.
-    }
+    historyStore.save(locationKey, { ...value, timeZone: JST_TIME_ZONE });
 }
 
 export function clearManualReserveHistory(locationKey: string): void {
-    if (locationKey.length === 0) return;
-    try {
-        sessionStorage.removeItem(`${keyPrefix}${locationKey}`);
-        sessionStorage.setItem(indexKey, JSON.stringify(loadIndex().filter(key => key !== locationKey)));
-    } catch {
-        // Manual reservation remains usable when session storage is unavailable.
-    }
+    historyStore.clear(locationKey);
 }

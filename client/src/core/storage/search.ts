@@ -1,9 +1,6 @@
 import type { RuleSearchOption } from '../../../../api';
 import type { SearchFormState } from '../search/options';
-
-const keyPrefix = 'searchHistory:';
-const indexKey = 'searchHistoryKeys';
-const maxEntries = 30;
+import { createSessionHistoryStore } from './sessionHistory';
 
 export interface SearchHistorySnapshot {
     routeSearch: string;
@@ -53,47 +50,16 @@ function isSearchHistorySnapshot(value: unknown): value is SearchHistorySnapshot
     );
 }
 
-function loadIndex(): string[] {
-    try {
-        const value = JSON.parse(sessionStorage.getItem(indexKey) ?? '[]') as unknown;
-        return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-    } catch {
-        return [];
-    }
-}
+const historyStore = createSessionHistoryStore<SearchHistorySnapshot>('searchHistory:', 'searchHistoryKeys', isSearchHistorySnapshot);
 
 export function loadSearchHistory(locationKey: string, routeSearch: string): SearchHistorySnapshot | null {
-    if (locationKey.length === 0) return null;
-    try {
-        const value = JSON.parse(sessionStorage.getItem(`${keyPrefix}${locationKey}`) ?? 'null') as unknown;
-        return isSearchHistorySnapshot(value) && value.routeSearch === routeSearch ? value : null;
-    } catch {
-        return null;
-    }
+    return historyStore.load(locationKey, value => value.routeSearch === routeSearch);
 }
 
 export function saveSearchHistory(locationKey: string, value: SearchHistorySnapshot): void {
-    if (locationKey.length === 0) return;
-    try {
-        sessionStorage.setItem(`${keyPrefix}${locationKey}`, JSON.stringify(value));
-        const keys = loadIndex().filter(key => key !== locationKey);
-        keys.push(locationKey);
-        while (keys.length > maxEntries) {
-            const expired = keys.shift();
-            if (expired !== undefined) sessionStorage.removeItem(`${keyPrefix}${expired}`);
-        }
-        sessionStorage.setItem(indexKey, JSON.stringify(keys));
-    } catch {
-        // Search remains usable when session storage is unavailable.
-    }
+    historyStore.save(locationKey, value);
 }
 
 export function clearSearchHistory(locationKey: string): void {
-    if (locationKey.length === 0) return;
-    try {
-        sessionStorage.removeItem(`${keyPrefix}${locationKey}`);
-        sessionStorage.setItem(indexKey, JSON.stringify(loadIndex().filter(key => key !== locationKey)));
-    } catch {
-        // Search remains usable when session storage is unavailable.
-    }
+    historyStore.clear(locationKey);
 }

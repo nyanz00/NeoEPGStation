@@ -32,8 +32,10 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { api } from '../core/api/queries';
+import { recordedDetailQueryOptions } from '../core/api/recordedDetail';
 import { useAppBack } from '../core/navigation';
 import { useNotifications } from '../core/notifications/Notifications';
+import { formatBytes } from '../core/formatBytes';
 import { formatProgramDate } from '../core/program';
 import { useSettings } from '../core/storage/settings';
 
@@ -58,12 +60,6 @@ function isMatroska(video: VideoFile): boolean {
     return video.filename.toLowerCase().endsWith('.mkv');
 }
 
-function formatBytes(size: number): string {
-    if (size >= 1024 ** 3) return `${(size / 1024 ** 3).toFixed(2)} GB`;
-    if (size >= 1024 ** 2) return `${(size / 1024 ** 2).toFixed(1)} MB`;
-    return `${Math.max(0, Math.round(size / 1024))} KB`;
-}
-
 function taskErrorMessage(error: string): string {
     if (error.includes('SubtitleTransferTargetIsProtected')) return '対象の録画が保護されています。録画詳細で保護を解除してください。';
     if (error.includes('SubtitleTransferRequiresMatroska')) return '字幕の移植・名前変更はMKVファイルでのみ利用できます。';
@@ -76,7 +72,7 @@ function taskErrorMessage(error: string): string {
     return error;
 }
 
-function RecordedSelector({ value, onChange }: { value: RecordedItem | null; onChange: (value: RecordedItem | null) => void }): ReactNode {
+function RecordedSelector({ value, onChange, disabled }: { value: RecordedItem | null; onChange: (value: RecordedItem | null) => void; disabled: boolean }): ReactNode {
     const settings = useSettings();
     const [keyword, setKeyword] = useState('');
     const channels = useQuery({ queryKey: ['channels'], queryFn: api.getChannels, staleTime: 5 * 60 * 1000 });
@@ -117,6 +113,7 @@ function RecordedSelector({ value, onChange }: { value: RecordedItem | null; onC
 
     return (
         <Autocomplete
+            disabled={disabled}
             value={value}
             options={options}
             loading={search.isFetching}
@@ -223,8 +220,8 @@ function SubtitlePane({
         <Card variant="outlined" sx={{ minWidth: 0, height: '100%' }}>
             <CardContent>
                 <Stack spacing={2}>
-                    <RecordedSelector value={selection.recorded} onChange={changeRecorded} />
-                    <FormControl fullWidth disabled={selection.recorded === null || mkvFiles.length === 0}>
+                    <RecordedSelector value={selection.recorded} onChange={changeRecorded} disabled={processing} />
+                    <FormControl fullWidth disabled={processing || selection.recorded === null || mkvFiles.length === 0}>
                         <InputLabel>録画ファイルタイプ</InputLabel>
                         <Select
                             label="録画ファイルタイプ"
@@ -404,12 +401,13 @@ function SubtitlePane({
                                 <TextField
                                     fullWidth
                                     label="移植後の字幕名"
+                                    disabled={processing}
                                     value={pending.title}
                                     slotProps={{ htmlInput: { maxLength: 128 } }}
                                     onChange={event => onPendingTitleChange(event.target.value)}
                                 />
                                 <Tooltip title="移植予定から外す">
-                                    <IconButton onClick={onPendingCancel}>
+                                    <IconButton onClick={onPendingCancel} disabled={processing}>
                                         <CloseOutlined />
                                     </IconButton>
                                 </Tooltip>
@@ -435,8 +433,7 @@ export function RecordedSubtitleTransferPage(): ReactNode {
     const [taskAction, setTaskAction] = useState<'transfer' | 'rename' | 'reorder'>('transfer');
     const config = useQuery({ queryKey: ['config'], queryFn: api.getConfig, staleTime: Number.POSITIVE_INFINITY });
     const initialRecorded = useQuery({
-        queryKey: ['recorded-detail', recordedId, settings.isHalfWidthDisplayed],
-        queryFn: () => api.getRecordedItem(recordedId, settings.isHalfWidthDisplayed),
+        ...recordedDetailQueryOptions(recordedId, settings.isHalfWidthDisplayed),
         enabled: Number.isSafeInteger(recordedId) && config.data?.developerMode === true,
     });
     const taskStatus = useQuery({
@@ -500,6 +497,14 @@ export function RecordedSubtitleTransferPage(): ReactNode {
         }
     }, [notify, queryClient, taskAction, taskStatus.data]);
 
+    useEffect(() => {
+        if (task?.status === 'running' && taskStatus.error?.message === 'SubtitleTransferTaskIsUndefined') {
+            setTask(null);
+            notify('サーバーに処理履歴がないため、結果を確認できません。対象ファイルの字幕を確認してください。', 'warning');
+            void queryClient.invalidateQueries({ queryKey: ['video-subtitles', task.targetVideoFileId] });
+        }
+    }, [notify, queryClient, task, taskStatus.error]);
+
     const updateSelection = (side: TransferSide, value: PaneSelection): void => {
         setPending(null);
         setTask(null);
@@ -520,6 +525,7 @@ export function RecordedSubtitleTransferPage(): ReactNode {
         setTask(null);
     };
     const running = task?.status === 'running';
+    const processing = running || startRename.isPending || startReorder.isPending || startTransfer.isPending;
 
     if (config.isPending) {
         return (
@@ -568,7 +574,7 @@ export function RecordedSubtitleTransferPage(): ReactNode {
                             onPendingCancel={() => setPending(null)}
                             onRename={(videoFileId, subtitle, title) => startRename.mutate({ videoFileId, subtitle, title })}
                             onReorder={(videoFileId, subtitleIndices) => startReorder.mutate({ videoFileId, subtitleIndices })}
-                            processing={running || startRename.isPending || startReorder.isPending || startTransfer.isPending}
+                            processing={processing}
                         />
                         <SubtitlePane
                             side="right"
@@ -581,7 +587,7 @@ export function RecordedSubtitleTransferPage(): ReactNode {
                             onPendingCancel={() => setPending(null)}
                             onRename={(videoFileId, subtitle, title) => startRename.mutate({ videoFileId, subtitle, title })}
                             onReorder={(videoFileId, subtitleIndices) => startReorder.mutate({ videoFileId, subtitleIndices })}
-                            processing={running || startRename.isPending || startReorder.isPending || startTransfer.isPending}
+                            processing={processing}
                         />
                     </Box>
                     {running && (
@@ -602,7 +608,7 @@ export function RecordedSubtitleTransferPage(): ReactNode {
                         <Button
                             variant="contained"
                             startIcon={running ? <CircularProgress size={18} color="inherit" /> : <SubtitlesOutlined />}
-                            disabled={pending === null || pending.title.trim().length === 0 || running || startTransfer.isPending}
+                            disabled={pending === null || pending.title.trim().length === 0 || processing}
                             onClick={() => pending !== null && startTransfer.mutate(pending)}
                         >
                             移植を実行

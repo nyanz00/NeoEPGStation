@@ -10,6 +10,7 @@ import {
     saveOnAirSelectStreamSettings,
     type LiveStreamType,
 } from '../core/media/live';
+import { getDefaultQualityIndex } from '../core/media/defaultQuality';
 import type { AppSettings } from '../core/storage/settings';
 import { programDialogPaper } from './programDialogStyles';
 
@@ -20,12 +21,6 @@ interface OnAirSelectStreamDialogProps {
     onClose: () => void;
     onGuide?: (channelId: number) => void;
     onWatch: (path: string) => void;
-}
-
-function defaultMode(qualities: string[], settings: AppSettings, savedMode: number): number {
-    const preferred = settings.watchDefaultQuality === null ? -1 : qualities.indexOf(settings.watchDefaultQuality);
-    if (preferred >= 0) return preferred;
-    return Math.min(Math.max(savedMode, 0), Math.max(qualities.length - 1, 0));
 }
 
 export function OnAirSelectStreamDialog({ channel, config, settings, onClose, onGuide, onWatch }: OnAirSelectStreamDialogProps): ReactNode {
@@ -45,7 +40,7 @@ export function OnAirSelectStreamDialog({ channel, config, settings, onClose, on
         const initial = initialOptions[0];
         setUseURLScheme(initialUseURLScheme);
         setType(initial?.type ?? 'M2TS');
-        setMode(initial === undefined ? 0 : defaultMode(initial.qualities, settings, saved.mode));
+        setMode(initial === undefined ? 0 : getDefaultQualityIndex(initial.qualities, settings.watchDefaultQuality, saved.mode));
     }, [channel, config, settings]);
 
     const changeExternal = (next: boolean): void => {
@@ -53,12 +48,12 @@ export function OnAirSelectStreamDialog({ channel, config, settings, onClose, on
         const nextOption = nextOptions.find(option => option.type === type) ?? nextOptions[0];
         setUseURLScheme(next);
         setType(nextOption?.type ?? 'M2TS');
-        setMode(nextOption === undefined ? 0 : defaultMode(nextOption.qualities, settings, 0));
+        setMode(nextOption === undefined ? 0 : getDefaultQualityIndex(nextOption.qualities, settings.watchDefaultQuality, 0));
     };
     const changeType = (next: LiveStreamType): void => {
         const nextOption = options.find(option => option.type === next);
         setType(next);
-        setMode(nextOption === undefined ? 0 : defaultMode(nextOption.qualities, settings, 0));
+        setMode(nextOption === undefined ? 0 : getDefaultQualityIndex(nextOption.qualities, settings.watchDefaultQuality, 0));
     };
     const close = (): void => {
         saveOnAirSelectStreamSettings({ useURLScheme, type, mode });

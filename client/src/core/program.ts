@@ -199,6 +199,12 @@ export function channelTypeLabel(type: ChannelType): string {
     return type.startsWith('GR-ALT') ? type.slice(3) : type;
 }
 
+export function programProgressPercent(program: Pick<ScheduleProgramItem, 'startAt' | 'endAt'>, now = Date.now()): number {
+    const duration = program.endAt - program.startAt;
+    if (duration <= 0) return 0;
+    return Math.min(100, Math.max(0, ((now - program.startAt) / duration) * 100));
+}
+
 export function programDuration(program: Pick<ScheduleProgramItem, 'startAt' | 'endAt'>): number {
     return Math.max(0, Math.round((program.endAt - program.startAt) / 60_000));
 }
@@ -217,8 +223,8 @@ export function normalizeChannelFilter(value: string): string {
         .replace(/[\s\u3000]+/g, '');
 }
 
-/** Vue版の番組ダイアログと同じように、話数や括弧書きを除いた関連検索語を作る。 */
-export function createProgramSearchKeyword(name: string): string {
+/** 話数や括弧書きを除いた関連検索語を作る。 */
+export function createProgramSearchKeyword(name: string, fallback: 'original' | 'normalized' = 'original'): string {
     const title = name
         .replace(/\[.+?\]/g, ' ')
         .replace(/【.+?】/g, ' ')
@@ -227,5 +233,6 @@ export function createProgramSearchKeyword(name: string): string {
         .trim();
     const delimiter = title.includes(' #') ? ' #' : title.includes('「') ? '「' : '';
     const keyword = delimiter.length > 0 ? title.split(delimiter)[0] : title;
-    return keyword.length > 0 ? keyword : name.trim();
+    if (keyword.length > 0) return keyword;
+    return fallback === 'original' ? name.trim() : title;
 }
