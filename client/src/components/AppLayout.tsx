@@ -91,8 +91,8 @@ export function AppLayout(): ReactNode {
                           icon: <TelevisionGuideIcon />,
                       }))
                 : [{ label: '番組表', path: '/guide', icon: <TelevisionGuideIcon /> }];
-        if (conflictCount > 0) reserveNavigation.push({ label: '競合', path: '/reserves?type=conflict', icon: <PendingActionsOutlined />, count: conflictCount });
-        if (overlapCount > 0) reserveNavigation.push({ label: '重複', path: '/reserves?type=overlap', icon: <PendingActionsOutlined />, count: overlapCount });
+        if (conflictCount > 0) reserveNavigation.push({ label: '競合', path: '/reserves?type=conflict&userId=master', icon: <PendingActionsOutlined />, count: conflictCount });
+        if (overlapCount > 0) reserveNavigation.push({ label: '重複', path: '/reserves?type=overlap&userId=master', icon: <PendingActionsOutlined />, count: overlapCount });
 
         const groups: Record<SideNavigationItemId, NavigationItem[]> = {
             dashboard: [{ label: sideNavigationLabels.dashboard, path: '/', icon: <DashboardOutlined /> }],

@@ -4,11 +4,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useMemo, useState } from 'react';
 import type { ViewerProfile } from '../../../api';
 import { api } from '../core/api/queries';
+import { finishViewerProfileUnlock } from '../core/api/viewerProfileSession';
 import { activeUserStore } from '../core/storage/activeUser';
-import { viewerProfileStore, useViewerProfile } from '../core/storage/viewerProfile';
-import { normalizeViewerProfilePassword, viewerProfilePasswordError } from '../core/viewerProfilePassword';
+import { useViewerProfile } from '../core/storage/viewerProfile';
+import { viewerProfilePasswordError } from '../core/viewerProfilePassword';
 import { ViewerProfilePasswordField } from './ViewerProfilePasswordField';
 import { ViewerRecoveryCodeDialog } from './ViewerRecoveryCodeDialog';
+import { programDialogPaper } from './programDialogStyles';
 
 interface ViewerProfileUnlockDialogProps {
     loaded: boolean;
@@ -26,18 +28,13 @@ export function ViewerProfileUnlockDialog({ loaded, profiles }: ViewerProfileUnl
     const passwordError = viewerProfilePasswordError(password);
 
     const unlock = useMutation({
-        mutationFn: () => api.unlockViewerProfile(viewerProfile.profileId as number, normalizeViewerProfilePassword(password)),
-        onSuccess: async session => {
-            viewerProfileStore.unlock(viewerProfile.profileId as number, session.sessionToken);
-            if (session.recoveryCode !== undefined) setRecoveryCode(session.recoveryCode);
-            setPassword('');
-            setErrorMessage(null);
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: ['viewer-profiles'] }),
-                queryClient.invalidateQueries({ queryKey: ['annict'] }),
-                queryClient.invalidateQueries({ queryKey: ['twitter'] }),
-            ]);
-        },
+        mutationFn: () => api.unlockViewerProfile(viewerProfile.profileId as number, password),
+        onSuccess: session =>
+            finishViewerProfileUnlock(queryClient, 'startup', viewerProfile.profileId as number, session, () => {
+                if (session.recoveryCode !== undefined) setRecoveryCode(session.recoveryCode);
+                setPassword('');
+                setErrorMessage(null);
+            }),
         onError: error => setErrorMessage(error.message),
     });
 
@@ -49,7 +46,7 @@ export function ViewerProfileUnlockDialog({ loaded, profiles }: ViewerProfileUnl
 
     return (
         <>
-            <Dialog open={shouldOpen} onClose={cancel} maxWidth="xs" fullWidth>
+            <Dialog open={shouldOpen} onClose={cancel} maxWidth="xs" fullWidth slotProps={{ paper: { sx: theme => programDialogPaper(theme) } }}>
                 <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                     <LockOutlined />
                     アクティブユーザーの確認
