@@ -69,6 +69,7 @@ const PLAY_SUBTITLE_PREVIEW_LOOK_BEHIND = 30;
 const PLAY_SUBTITLE_PREVIEW_DURATION = 3 * 60 + PLAY_SUBTITLE_PREVIEW_LOOK_BEHIND;
 
 interface PlayerSource {
+    mseAudio?: { index: number; fallback: () => void };
     src: string;
     type: RecordedPlayerSourceType;
     enableAribSubtitle: boolean;
@@ -224,6 +225,7 @@ function RecordedPlayer({
         const core = new RecordedPlayerCore({
             container: container.current,
             src: source.src,
+            mseAudio: source.mseAudio && { ...source.mseAudio, position: startPosition ?? 0 },
             type: source.type,
             enableAribSubtitle: source.enableAribSubtitle,
             enableDanmaku: subtitleDanmaku,
@@ -1595,11 +1597,21 @@ export function RecordedWatchPage(): ReactNode {
             selectedDanmakuSubtitleIndex,
         ],
     );
+    const restoreOriginalAudio = useCallback(() => {
+        const video = playerVideo.current;
+        if (video && video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+            setResumePosition(video.currentTime);
+            setResumePlaying(!video.paused);
+        }
+        setAudioSelection(null);
+        notify('音声を切り替えられなかったため、元の音声に戻します。', 'warning');
+    }, [notify]);
     const source = useMemo<PlayerSource | null>(() => {
         if (!valid || selectedVideo === undefined) return null;
         if (!streaming)
             return {
                 src: getRecordedVideoPlayURL(videoFileId, audioIndex),
+                mseAudio: audioIndex === undefined ? undefined : { index: audioIndex, fallback: restoreOriginalAudio },
                 type: 'normal',
                 enableAribSubtitle: false,
                 commentsUrl: usesJikkyo ? withBasePath(`/api/videos/${videoFileId.toString(10)}/comments`) : undefined,
@@ -1626,6 +1638,7 @@ export function RecordedWatchPage(): ReactNode {
     }, [
         audioIndex,
         mode,
+        restoreOriginalAudio,
         quality,
         recordedId,
         resumePosition,

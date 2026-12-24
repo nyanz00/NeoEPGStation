@@ -68,6 +68,7 @@ export interface RecordedPlayerState {
 export interface RecordedPlayerCoreOption {
     container: HTMLElement;
     src: string;
+    mseAudio?: { index: number; position: number; fallback: () => void };
     type: RecordedPlayerSourceType;
     enableAribSubtitle: boolean;
     enableDanmaku: boolean;
@@ -103,6 +104,7 @@ export class RecordedPlayerCore {
 
     private readonly option: RecordedPlayerCoreOption;
     private player: DPlayerInstance | null = null;
+    private disposeMse?: () => void;
     private jikkyoCore: RecordedJikkyoCommentCore | null = null;
     private pendingComments: JikkyoComment[] = [];
     private commentFlushQueued = false;
@@ -202,6 +204,40 @@ export class RecordedPlayerCore {
             quality?: Array<{ name: string; url: string; type?: string }>;
             defaultQuality?: number;
         } = { url: this.option.src };
+        const audio = this.option.mseAudio;
+        if (audio) {
+            if (typeof MediaSource === 'undefined') {
+                audio.fallback();
+                return;
+            }
+            const media = new MediaSource();
+            const controller = new AbortController();
+            const { signal } = controller;
+            const url = URL.createObjectURL(media);
+            video.url = url;
+            this.disposeMse = () => {
+                controller.abort();
+                URL.revokeObjectURL(url);
+            };
+            const fail = (error: unknown): void => {
+                if (signal.aborted) return;
+                controller.abort();
+                this.option.onError?.(error);
+                audio.fallback();
+            };
+            media.addEventListener(
+                'sourceopen',
+                () => {
+                    const element = this.player?.video;
+                    if (!element) return;
+                    element.addEventListener('error', () => fail(element.error), { signal });
+                    void import('./recordedMse')
+                        .then(({ streamRecording }) => streamRecording(media, element, this.option.src, audio.index, restartState?.position ?? audio.position, signal, fail))
+                        .catch(fail);
+                },
+                { once: true, signal },
+            );
+        }
         if (this.option.type === 'hls') video.type = 'hls';
         if (this.option.type === 'mpegts') video.type = 'mpegts';
         if (this.option.qualityOptions !== undefined && this.option.qualityOptions.length > 0 && this.option.selectedQualityIndex !== undefined) {
@@ -614,6 +650,8 @@ export class RecordedPlayerCore {
     }
 
     private destroyPlayer(): void {
+        this.disposeMse?.();
+        this.disposeMse = undefined;
         this.tsHlsSeekReloading = false;
         this.hlsBufferedToEnd = false;
         this.hlsFinalFragmentBuffered = false;

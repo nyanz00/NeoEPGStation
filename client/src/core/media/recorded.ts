@@ -17,7 +17,8 @@ export function getRecordedVideoRawURL(videoFileId: number): string {
 }
 
 export function getRecordedVideoPlayURL(videoFileId: number, audioIndex?: number): string {
-    if (audioIndex !== undefined) return withBasePath(`/api/videos/${videoFileId}/web?audioIndex=${audioIndex}`);
+    // MSE needs the original container, including all of its audio tracks.
+    if (audioIndex !== undefined) return getRecordedVideoRawURL(videoFileId);
     const isAppleMobileWebKit = /AppleWebKit/i.test(navigator.userAgent) && isAppleMobileDevice();
     return isAppleMobileWebKit ? withBasePath(`/api/videos/${videoFileId}/web`) : getRecordedVideoRawURL(videoFileId);
 }
