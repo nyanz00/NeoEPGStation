@@ -55,6 +55,7 @@ export const get: Operation = async (req, res) => {
                 quality: typeof req.query.quality === 'string' ? req.query.quality : undefined,
                 encoder: parseWatchEncoder(req.query.encoder),
                 isHevc: parseBoolean(req.query.hevc),
+                audioIndex: api.parseAudioIndex(req),
                 subtitleIndex: parseOptionalInteger(req.query.subtitleIndex),
                 subtitleFileKey: typeof req.query.subtitleFileKey === 'string' ? req.query.subtitleFileKey : undefined,
                 subtitleSize: parsePercent(req.query.subtitleSize, 50, 250),
@@ -109,6 +110,7 @@ get.apiDoc = {
         {
             $ref: '#/components/parameters/WatchStreamHevc',
         },
+        { $ref: '#/components/parameters/AudioIndex' },
         {
             name: 'subtitleIndex',
             in: 'query',

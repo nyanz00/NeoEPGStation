@@ -94,6 +94,6 @@ export const resolveFullVideoPath =
         videoApiModel.getFullFilePath(videoFileId);
 
 export const resolveWebVideoPath =
-    (videoApiModel: IVideoApiModel): ResolveVideoPath =>
+    (videoApiModel: IVideoApiModel, audioIndex?: number): ResolveVideoPath =>
     videoFileId =>
-        videoApiModel.getWebPlaybackFilePath(videoFileId);
+        videoApiModel.getWebPlaybackFilePath(videoFileId, audioIndex);

@@ -23,6 +23,7 @@ interface RecordedCommandOption {
 }
 
 interface RecordedVodHlsSegmentCommandOption {
+    audioIndex?: number;
     start: number;
     duration: number;
     qualityName?: string;
@@ -416,9 +417,11 @@ namespace WatchStreamProfileUtil {
                 ? '-f mpegts -analyzeduration 10000000 -probesize 32000000 -i pipe:0'
                 : '-f mpegts -analyzeduration 2000000 -probesize 4000000 -i pipe:0';
         const map =
-            tsInput === undefined
-                ? '-map 0:v:0 -map 0:a:0? -map 0:a:1? -map 0:d?'
-                : `-map 0:i:0x${tsInput.videoPid.toString(16)} -map 0:i:0x${tsInput.audioPid.toString(16)}? -map 0:d?`;
+            option.audioIndex !== undefined
+                ? `-map 0:v:0 -map 0:a:${option.audioIndex} -map 0:d?`
+                : tsInput === undefined
+                  ? '-map 0:v:0 -map 0:a:0? -map 0:a:1? -map 0:d?'
+                  : `-map 0:i:0x${tsInput.videoPid.toString(16)} -map 0:i:0x${tsInput.audioPid.toString(16)}? -map 0:d?`;
 
         return [
             config.ffmpeg,
@@ -516,7 +519,7 @@ namespace WatchStreamProfileUtil {
             '-map',
             '0:v:0',
             '-map',
-            '0:a:0?',
+            option.audioIndex === undefined ? '0:a:0?' : `0:a:${option.audioIndex}`,
             '-ignore_unknown',
             '-sn',
             '-threads',
@@ -652,7 +655,7 @@ namespace WatchStreamProfileUtil {
                 '--output-res',
                 `${quality.width}x${quality.height}`,
                 '--audio-stream',
-                '1?:stereo',
+                option.audioIndex === undefined ? '1?:stereo' : `${option.audioIndex + 1}:stereo`,
                 '--audio-codec',
                 'aac',
                 '--audio-bitrate',
@@ -1274,7 +1277,9 @@ namespace WatchStreamProfileUtil {
                 : '--input-format mpegts --input-probesize 4000K --input-analyze 2',
             '--input -',
             encoder === 'VCEEncC' ? '--avsw' : '--avhw',
-            '--audio-stream 1?:stereo --audio-stream 2?:stereo --data-copy timed_id3',
+            option.audioIndex === undefined
+                ? '--audio-stream 1?:stereo --audio-stream 2?:stereo --data-copy timed_id3'
+                : `--audio-stream ${option.audioIndex + 1}:stereo --data-copy timed_id3`,
             '-m avioflags:direct -m fflags:nobuffer+flush_packets -m flush_packets:1 -m max_delay:0',
             '-m max_interleave_delta:5000K',
             encoder === 'QSVEncC' && watch?.fps24 !== true ? '--disable-opencl' : '',

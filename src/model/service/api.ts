@@ -21,7 +21,20 @@ export const responseError = (res: express.Response, reason: IError): express.Re
     return res;
 };
 
+// OpenAPI truncates fractional integers during coercion. Never silently select another track.
+export const parseAudioIndex = (req: express.Request): number | undefined => {
+    const values = new URL(req.originalUrl, 'http://localhost').searchParams.getAll('audioIndex');
+    if (values.length === 0) return undefined;
+    if (values.length !== 1 || !/^[0-9]+$/.test(values[0]) || !Number.isSafeInteger(Number(values[0]))) {
+        throw new Error('AudioIndexIsInvalid');
+    }
+    return Number(values[0]);
+};
+
 export const responseServerError = (res: express.Response, err?: string): express.Response => {
+    if (err === 'AudioIndexIsInvalid' || err === 'AudioTrackNotFound') {
+        return res.status(400).json({ code: 400, message: err });
+    }
     if (err === 'RecordedResourceBusy' || err === 'RecordedResourceDeleting' || err === 'RecordedFilesChanged') {
         return res.status(409).json({ code: 409, message: err });
     }

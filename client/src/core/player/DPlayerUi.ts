@@ -22,7 +22,7 @@ interface DPlayerQualityControl {
 }
 
 export interface DPlayerTrackSetting {
-    id: string;
+    id: 'audio' | 'danmaku' | 'subtitle';
     label: string;
     value: string;
     options: Array<{ value: string; label: string }>;
@@ -51,14 +51,25 @@ export function updateDPlayerTrackSettings(container: HTMLElement, controls: DPl
         select.id = `neo-player-track-setting-${control.id}`;
         select.className = 'neo-player-track-setting-select';
         select.setAttribute('aria-label', control.label);
+        select.style.boxSizing = 'border-box';
+        select.style.width = '100%';
+        select.style.minWidth = '0';
         control.options.forEach(option => {
             const item = document.createElement('option');
             item.value = option.value;
             item.textContent = option.label;
+            item.title = option.label;
             select.append(item);
         });
         select.value = control.value;
-        select.addEventListener('change', () => control.onChange(select.value));
+        const updateSelectTitle = (): void => {
+            select.title = select.selectedOptions[0]?.textContent ?? '';
+        };
+        updateSelectTitle();
+        select.addEventListener('change', () => {
+            updateSelectTitle();
+            control.onChange(select.value);
+        });
 
         label.append(title, select);
         host.append(label);

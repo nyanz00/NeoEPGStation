@@ -469,6 +469,50 @@ const playlistOption = {
     vodSessionId: 'test-session',
 };
 
+test('selected audio follows every segment and isolates HLS sessions for TS and encoded files', async () => {
+    for (const encoded of [true, false]) {
+        const model = createPlaylistModel({ duration: 18 }, encoded);
+        const keys = new Set();
+        for (const audioIndex of [undefined, 0, 1, 2]) {
+            const option = { ...playlistOption, audioIndex };
+            const playlist = await model.getRecordedVODHLSPlaylist(option);
+            const segments = playlist.split('\n').filter(line => line.startsWith('segments/'));
+            assert.ok(segments.length > 1);
+            for (const segment of segments) {
+                assert.equal(new URLSearchParams(segment.split('?')[1]).get('audioIndex'), audioIndex?.toString() ?? null);
+            }
+            keys.add(model.createRecordedVodHlsSessionProfileKey(option, 'test', 4));
+        }
+        assert.equal(keys.size, 4);
+    }
+});
+
+test('encoded audio selection maps a zero-based index to FFmpeg and one-based track to NVEncC', () => {
+    for (const audioIndex of [0, 1, 2]) {
+        const option = encodedCommandOption(30, 4, { audioIndex });
+        const ffmpeg = WatchStreamProfileUtil.buildEncodedVodHlsContinuousCommand(config(), option);
+        const nvenc = WatchStreamProfileUtil.buildEncodedVodHlsNVEncCommand(config(), option, 0, 'keyframes.txt');
+        assert.ok(ffmpeg.args.includes(`0:a:${audioIndex}`));
+        assert.equal(argumentValue(nvenc.args, '--audio-stream'), `${audioIndex + 1}:stereo`);
+    }
+});
+
+test('TS selects alternate audio within the tuned service before tsreadex fills missing streams', async () => {
+    const model = Object.assign(Object.create(StreamApiModel.prototype), {
+        configure: { getConfig: () => ({ ffmpeg: 'ffmpeg', watch: { tsreadex: 'tsreadex' } }) },
+        videoFileDB: { findId: async () => ({ recordedId: 1 }) },
+        recordedDB: { findId: async () => ({ channelId: 2 }) },
+        channelDB: { findId: async () => ({ serviceId: 3 }) },
+        videoUtil: { getFullFilePathFromVideoFile: () => 'test.ts' },
+        log: { stream: { info() {} } },
+    });
+    for (const index of [undefined, 0, 1, 2]) {
+        const pre = await model.buildRecordedTsPreprocessor(42, { serviceId: 22 }, index);
+        if (!index) assert.equal(pre.audioSelector, undefined);
+        else assert.ok(pre.audioSelector.args.includes(`0:p:22:a:${index}`));
+    }
+});
+
 test('iOS selection propagates to segment URLs and isolates the reusable session profile', async () => {
     const model = createPlaylistModel({ duration: 12, frameRate: 25 }, true);
     const ios = await model.getRecordedVODHLSPlaylist({ ...playlistOption, client: 'ios' });

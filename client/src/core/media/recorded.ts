@@ -16,7 +16,8 @@ export function getRecordedVideoRawURL(videoFileId: number): string {
     return withBasePath(`/api/videos/${videoFileId}`);
 }
 
-export function getRecordedVideoPlayURL(videoFileId: number): string {
+export function getRecordedVideoPlayURL(videoFileId: number, audioIndex?: number): string {
+    if (audioIndex !== undefined) return withBasePath(`/api/videos/${videoFileId}/web?audioIndex=${audioIndex}`);
     const isAppleMobileWebKit = /AppleWebKit/i.test(navigator.userAgent) && isAppleMobileDevice();
     return isAppleMobileWebKit ? withBasePath(`/api/videos/${videoFileId}/web`) : getRecordedVideoRawURL(videoFileId);
 }
@@ -178,8 +179,10 @@ export function getRecordedStreamURL(
     subtitleFileKey?: string,
     startPosition = 0,
     vodSessionId?: string,
+    audioIndex?: number,
 ): string {
     const params = recordedStreamParams(mode, quality, settings, subtitleIndex, startPosition, vodSessionId);
+    if (audioIndex !== undefined) params.set('audioIndex', audioIndex.toString(10));
     if (subtitleFileKey !== undefined) params.set('subtitleFileKey', subtitleFileKey);
     return `${withBasePath(`/api/streams/recorded/${videoFileId}/vodhls/playlist`)}?${params.toString()}`;
 }

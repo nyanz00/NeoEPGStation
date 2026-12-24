@@ -12,7 +12,7 @@ export const get: Operation = async (req, res) => {
             req,
             res,
             parseInt(req.params.videoFileId, 10),
-            resolveWebVideoPath(videoFileApiModel),
+            resolveWebVideoPath(videoFileApiModel, api.parseAudioIndex(req)),
         );
     } catch (err: any) {
         api.responseServerError(res, err.message);
@@ -22,11 +22,12 @@ export const get: Operation = async (req, res) => {
 get.apiDoc = {
     summary: 'WebKit互換ビデオファイル',
     tags: ['videos'],
-    description: 'WebKitが直接扱えないMatroska録画は、映像と音声を再エンコードせずMP4へリマックスして取得する',
+    description: 'Matroska録画または音声指定時に、映像をコピーしてMP4で取得する',
     parameters: [
         {
             $ref: '#/components/parameters/PathVideoFileId',
         },
+        { $ref: '#/components/parameters/AudioIndex' },
     ],
     responses: {
         200: {

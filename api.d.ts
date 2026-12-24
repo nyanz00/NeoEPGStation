@@ -873,6 +873,18 @@ export interface VideoFile {
     size: number;
 }
 
+export interface VideoAudioTrack {
+    audioIndex: number;
+    language?: string;
+    title?: string;
+    codecName?: string;
+    isDefault: boolean;
+}
+
+export interface VideoAudioTracks {
+    items: VideoAudioTrack[];
+}
+
 export interface VideoSubtitle {
     subtitleIndex: number;
     streamIndex: number;
@@ -1350,6 +1362,7 @@ export interface RecordedStreanOption {
     quality?: string;
     encoder?: 'FFmpeg' | 'QSVEncC' | 'NVEncC' | 'VCEEncC';
     isHevc?: boolean;
+    audioIndex?: number;
     subtitleIndex?: number;
     subtitleFileKey?: string;
     subtitleSize?: number;

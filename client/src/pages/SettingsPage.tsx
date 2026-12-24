@@ -1172,8 +1172,8 @@ export function SettingsPage(): ReactNode {
                                         }
                                     />
                                     <SettingRow
-                                        title="弾幕と字幕をプレイヤー設定欄から選択する"
-                                        description="PLAY再生とdanmaku表示を有効にしたSTREAMINGの選択欄を映像上部から歯車の設定パネルへ移動します。danmaku表示が有効な場合は、弾幕と字幕を個別に選択できます。"
+                                        title="音声・弾幕・字幕を常にプレイヤー設定欄に表示する"
+                                        description="有効にすると、音声・弾幕・字幕の選択欄を歯車の設定パネルに表示します。無効の場合も、再生画面の幅が狭いときは自動的に設定パネルへ移動します。"
                                         control={
                                             <Switch
                                                 checked={draft.watchSelectSubtitleInPlayerSettings}

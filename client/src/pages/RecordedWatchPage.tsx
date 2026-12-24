@@ -1065,16 +1065,57 @@ export function RecordedWatchPage(): ReactNode {
         enabled: validIds && selectedVideo?.type === 'encoded',
         staleTime: Number.POSITIVE_INFINITY,
     });
-    const subtitleItems = subtitles.data?.items ?? [];
+    const subtitleItems = useMemo(() => subtitles.data?.items ?? [], [subtitles.data]);
     const danmakuSubtitleItems = useMemo(() => subtitleItems.filter(subtitle => isDanmakuSubtitle(subtitle)), [subtitleItems]);
     const selectableSubtitleItems = useMemo(
         () => (subtitleDanmaku ? subtitleItems.filter(subtitle => !isDanmakuSubtitle(subtitle)) : subtitleItems),
         [subtitleDanmaku, subtitleItems],
     );
+    const audioTracks = useQuery({
+        queryKey: ['video-audio-tracks', videoFileId],
+        queryFn: () => api.getVideoAudioTracks(videoFileId),
+        enabled: valid && selectedVideo !== undefined,
+        staleTime: 60000,
+        retry: 1,
+    });
+    const [audioSelection, setAudioSelection] = useState<{ videoFileId: number; index: number } | null>(null);
+    const audioIndex = audioSelection?.videoFileId === videoFileId ? audioSelection.index : undefined;
+    const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
+    const [playerWidth, setPlayerWidth] = useState(0);
+    useLayoutEffect(() => {
+        if (overlay === null) return;
+        const measure = (): void => setPlayerWidth(overlay.clientWidth);
+        const observer = new ResizeObserver(measure);
+        observer.observe(overlay);
+        measure();
+        return () => observer.disconnect();
+    }, [overlay]);
     const playerTrackSettings = useMemo<DPlayerTrackSetting[]>(() => {
-        if (!settings.watchSelectSubtitleInPlayerSettings || !usesClientSubtitles) return [];
-
         const controls: DPlayerTrackSetting[] = [];
+        const tracks = audioTracks.data?.items;
+        if (tracks !== undefined && tracks.length > 1) {
+            const current = audioIndex ?? (streaming ? 0 : (tracks.find(track => track.isDefault)?.audioIndex ?? 0));
+            controls.push({
+                id: 'audio',
+                label: '音声',
+                value: String(current),
+                options: tracks.map(track => ({
+                    value: String(track.audioIndex),
+                    label: [`音声 ${track.audioIndex + 1}`, track.title, track.language === 'und' ? undefined : track.language, track.codecName].filter(Boolean).join(' / '),
+                })),
+                onChange: value => {
+                    const index = Number(value);
+                    if (index === current || !tracks.some(track => track.audioIndex === index)) return;
+                    const video = playerVideo.current;
+                    if (video && video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+                        setResumePosition(video.currentTime);
+                        setResumePlaying(!video.paused);
+                    }
+                    setAudioSelection({ videoFileId, index });
+                },
+            });
+        }
+        if (!usesClientSubtitles) return controls;
         if (subtitleDanmaku && danmakuSubtitleItems.length > 0) {
             controls.push({
                 id: 'danmaku',
@@ -1106,11 +1147,15 @@ export function RecordedWatchPage(): ReactNode {
         selectedDanmakuSubtitleIndex,
         selectedSubtitleIndex,
         subtitleDanmaku,
-        settings.watchSelectSubtitleInPlayerSettings,
+        audioIndex,
+        audioTracks.data,
+        streaming,
+        videoFileId,
         usesClientSubtitles,
     ]);
-    const showOverlayTrackSettings =
-        usesClientSubtitles && !settings.watchSelectSubtitleInPlayerSettings && (selectableSubtitleItems.length > 0 || (subtitleDanmaku && danmakuSubtitleItems.length > 0));
+    const hasTwoColumns = playerTrackSettings.length > 1 && playerTrackSettings[0].id === 'audio';
+    // Leave room for the navigation buttons, channel logo and program title.
+    const tracksInSettings = settings.watchSelectSubtitleInPlayerSettings || playerWidth < (hasTwoColumns ? 720 : 540);
     const selectedSubtitle = subtitles.data?.items.find(item => item.subtitleIndex === selectedSubtitleIndex);
     const selectedDanmakuSubtitle = subtitles.data?.items.find(item => item.subtitleIndex === selectedDanmakuSubtitleIndex);
     const currentSubtitleSelectionSignature = `${videoFileId.toString(10)}:${usesClientSubtitles ? 'client' : 'server'}:${subtitleDanmaku ? 'danmaku' : 'ass'}:${JSON.stringify(settings.watchSubtitlePreferredKeywords)}:${streaming ? JSON.stringify([subtitleIndexParam, danmakuSubtitleIndexParam]) : ''}`;
@@ -1554,7 +1599,7 @@ export function RecordedWatchPage(): ReactNode {
         if (!valid || selectedVideo === undefined) return null;
         if (!streaming)
             return {
-                src: getRecordedVideoPlayURL(videoFileId),
+                src: getRecordedVideoPlayURL(videoFileId, audioIndex),
                 type: 'normal',
                 enableAribSubtitle: false,
                 commentsUrl: usesJikkyo ? withBasePath(`/api/videos/${videoFileId.toString(10)}/comments`) : undefined,
@@ -1571,6 +1616,7 @@ export function RecordedWatchPage(): ReactNode {
                 usesClientSubtitles ? undefined : streamSubtitleFileKey,
                 resumePosition ?? storedResumePosition ?? 0,
                 vodSessionId,
+                audioIndex,
             ),
             type: 'hls',
             enableAribSubtitle: selectedVideo.type === 'ts' && streamType === 'HLS-TS',
@@ -1578,6 +1624,7 @@ export function RecordedWatchPage(): ReactNode {
             vodSessionId,
         };
     }, [
+        audioIndex,
         mode,
         quality,
         recordedId,
@@ -1706,7 +1753,7 @@ export function RecordedWatchPage(): ReactNode {
                             webkitPlaybackMode={settings.webkitPlaybackMode}
                             persistentBottomControls={settings.watchPersistentBottomControls}
                             showVolumePercent={settings.watchShowVolumePercent}
-                            trackSettings={playerTrackSettings}
+                            trackSettings={tracksInSettings ? playerTrackSettings : []}
                             volumeBoostEnabled={settings.watchVolumeBoostEnabled}
                             volumeBoostMaxPercent={settings.watchVolumeBoostMaxPercent}
                             onCommentsChange={replaceComments}
@@ -1724,6 +1771,7 @@ export function RecordedWatchPage(): ReactNode {
                             playbackBlocked={playbackBlockedForSubtitleExtraction}
                         >
                             <Box
+                                ref={setOverlay}
                                 sx={{
                                     position: 'absolute',
                                     inset: '0 0 auto',
@@ -1767,52 +1815,36 @@ export function RecordedWatchPage(): ReactNode {
                                         {item?.name ?? '録画情報を取得中...'}
                                     </Typography>
                                 </Box>
-                                {showOverlayTrackSettings && (
-                                    <Stack direction="column" spacing={0.15} sx={{ width: { xs: 112, sm: 170 }, flex: '0 0 auto' }}>
-                                        {subtitleDanmaku && danmakuSubtitleItems.length > 0 && (
-                                            <FormControl variant="filled" size="small" sx={{ bgcolor: 'rgba(0,0,0,.38)', borderRadius: 1 }}>
-                                                <InputLabel sx={{ color: 'rgba(255,255,255,.72)' }}>弾幕</InputLabel>
+                                {audioTracks.isError && audioTracks.data === undefined && (
+                                    <Button color="inherit" size="small" disabled={audioTracks.isFetching} onClick={() => void audioTracks.refetch()}>
+                                        音声一覧を再取得
+                                    </Button>
+                                )}
+                                {!tracksInSettings && playerTrackSettings.length > 0 && (
+                                    <Box sx={{ display: 'grid', gridTemplateColumns: hasTwoColumns ? '170px 170px' : '170px', gap: 0.25 }}>
+                                        {playerTrackSettings.map(control => (
+                                            <FormControl
+                                                key={control.id}
+                                                variant="filled"
+                                                size="small"
+                                                sx={{ gridColumn: control.id !== 'audio' && hasTwoColumns ? 2 : 1, minWidth: 0, bgcolor: 'rgba(0,0,0,.38)', borderRadius: 1 }}
+                                            >
+                                                <InputLabel sx={{ color: 'rgba(255,255,255,.72)' }}>{control.label}</InputLabel>
                                                 <Select
-                                                    value={
-                                                        selectedDanmakuSubtitleIndex !== null &&
-                                                        danmakuSubtitleItems.some(subtitle => subtitle.subtitleIndex === selectedDanmakuSubtitleIndex)
-                                                            ? selectedDanmakuSubtitleIndex
-                                                            : 'none'
-                                                    }
-                                                    onChange={event => setSelectedDanmakuSubtitleIndex(event.target.value === 'none' ? null : Number(event.target.value))}
+                                                    inputProps={{ 'aria-label': control.label }}
+                                                    value={control.value}
+                                                    onChange={event => control.onChange(event.target.value)}
                                                     sx={{ color: '#fff' }}
                                                 >
-                                                    <MenuItem value="none">弾幕なし</MenuItem>
-                                                    {danmakuSubtitleItems.map(subtitle => (
-                                                        <MenuItem key={subtitle.subtitleIndex} value={subtitle.subtitleIndex}>
-                                                            {subtitle.displayName}
+                                                    {control.options.map(option => (
+                                                        <MenuItem key={option.value} value={option.value}>
+                                                            {option.label}
                                                         </MenuItem>
                                                     ))}
                                                 </Select>
                                             </FormControl>
-                                        )}
-                                        {selectableSubtitleItems.length > 0 && (
-                                            <FormControl variant="filled" size="small" sx={{ bgcolor: 'rgba(0,0,0,.38)', borderRadius: 1 }}>
-                                                <InputLabel sx={{ color: 'rgba(255,255,255,.72)' }}>字幕</InputLabel>
-                                                <Select
-                                                    value={
-                                                        selectedSubtitleIndex !== null && selectableSubtitleItems.some(subtitle => subtitle.subtitleIndex === selectedSubtitleIndex)
-                                                            ? selectedSubtitleIndex
-                                                            : 'none'
-                                                    }
-                                                    onChange={event => setSelectedSubtitleIndex(event.target.value === 'none' ? null : Number(event.target.value))}
-                                                    sx={{ color: '#fff' }}
-                                                >
-                                                    <MenuItem value="none">字幕なし</MenuItem>
-                                                    {selectableSubtitleItems.map(subtitle => (
-                                                        <MenuItem key={subtitle.subtitleIndex} value={subtitle.subtitleIndex}>
-                                                            {subtitle.displayName}
-                                                        </MenuItem>
-                                                    ))}
-                                                </Select>
-                                            </FormControl>
-                                        )}
-                                    </Stack>
+                                        ))}
+                                    </Box>
                                 )}
                                 <Tooltip title={panelOpen ? '情報欄を閉じる' : '情報欄を開く'}>
                                     <IconButton color={panelOpen ? 'primary' : 'inherit'} onClick={() => setPanelOpen(value => !value)} aria-label="情報欄">

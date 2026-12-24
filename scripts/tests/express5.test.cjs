@@ -39,9 +39,16 @@ for (const prefix of ['', '/neo']) {
             },
         });
         container.bind('IRecordedPlaybackApiModel').toConstantValue({ get: async (id, user) => ({ id, user }) });
-        container
-            .bind('IVideoApiModel')
-            .toConstantValue({ prepareSubtitle: async (video, subtitle) => ({ video, subtitle }) });
+        container.bind('IVideoApiModel').toConstantValue({
+            prepareSubtitle: async (video, subtitle) => ({ video, subtitle }),
+            getAudioTracks: async video => {
+                assert.equal(video, 123);
+                return { items: [{ audioIndex: 0, isDefault: true }, { audioIndex: 1, isDefault: false }] };
+            },
+        });
+        container.bind('IStreamApiModel').toConstantValue({
+            getRecordedVODHLSPlaylist: async option => JSON.stringify(option),
+        });
         const service = new ServiceServer(
             { getLogger: () => ({ access: logger, system: logger }) },
             {
@@ -115,6 +122,22 @@ for (const prefix of ['', '/neo']) {
             assert.equal(defaults.limit, 24);
             assert.equal((await request('/api/recorded')).status, 400);
             assert.equal((await request('/api/recorded?isHalfWidth=true&limit=invalid')).status, 400);
+        });
+
+        await t.test('recorded audio routes expose tracks and accept only nonnegative track indexes', async () => {
+            const response = await request('/api/videos/123/audioTracks');
+            assert.equal(response.status, 200);
+            assert.deepEqual((await response.json()).items.map(track => track.audioIndex), [0, 1]);
+            const url = '/api/streams/recorded/123/vodhls/playlist?ss=10&mode=0&audioIndex=';
+            for (const index of [0, 1]) {
+                const playlist = await request(url + index);
+                assert.equal(playlist.status, 200);
+                assert.equal((await playlist.json()).audioIndex, index);
+            }
+            for (const value of ['-1', '1.5', 'x', '1&audioIndex=2']) {
+                assert.equal((await request(url + value)).status, 400);
+                assert.equal((await request('/api/videos/123/web?audioIndex=' + value)).status, 400);
+            }
         });
 
         await t.test('Neo nested path parameters and active user headers', async () => {

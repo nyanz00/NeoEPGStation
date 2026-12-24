@@ -2024,6 +2024,41 @@ components:
                     description: 動画長(秒)
                     type: number
 
+        VideoAudioTrack:
+            description: ビデオファイル内の音声トラック
+            type: object
+            required:
+                - audioIndex
+                - isDefault
+            properties:
+                audioIndex:
+                    description: 音声トラック内のインデックス（0始まり）
+                    type: integer
+                    minimum: 0
+                language:
+                    description: 言語
+                    type: string
+                title:
+                    description: タイトル
+                    type: string
+                codecName:
+                    description: 音声コーデック名
+                    type: string
+                isDefault:
+                    description: デフォルト音声か
+                    type: boolean
+
+        VideoAudioTracks:
+            description: ビデオファイル内の音声トラック一覧
+            type: object
+            required:
+                - items
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/VideoAudioTrack'
+
         VideoSubtitle:
             description: ビデオファイル内の字幕トラック
             type: object
@@ -3687,6 +3722,15 @@ components:
                     - 'false'
                     - '1'
                     - '0'
+
+        AudioIndex:
+            description: 音声トラック内のインデックス（0始まり）
+            in: query
+            name: audioIndex
+            required: false
+            schema:
+                type: integer
+                minimum: 0
 
         StreamPlayPosition:
             description: 再生位置

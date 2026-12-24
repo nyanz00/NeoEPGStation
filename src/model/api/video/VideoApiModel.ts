@@ -37,7 +37,7 @@ export default class VideoApiModel implements IVideoApiModel {
     private encodeManage: IEncodeManageModel;
     private log: ILogger;
     private videoAnalysis: IVideoAnalysisModel;
-    private webPlaybackPrepareTasks: Map<apid.VideoFileId, Promise<VideoFilePathInfo | null>> = new Map();
+    private webPlaybackPrepareTasks: Map<string, Promise<VideoFilePathInfo | null>> = new Map();
     private subtitleTransferTasks: Map<string, apid.SubtitleTransferTask> = new Map();
     private subtitleTransferLocks: Set<apid.VideoFileId> = new Set();
     private subtitleTransferPathLocks: Set<string> = new Set();
@@ -92,37 +92,44 @@ export default class VideoApiModel implements IVideoApiModel {
     }
 
     /**
-     * WebKit が直接扱えない Matroska 録画を、再エンコードせず MP4 へリマックスした
-     * PLAY 用キャッシュのパスとして返す。
+     * Matroska または音声を指定した録画の PLAY 用 MP4 キャッシュを返す。
      */
-    public async getWebPlaybackFilePath(videoFileId: apid.VideoFileId): Promise<VideoFilePathInfo | null> {
-        const existing = this.webPlaybackPrepareTasks.get(videoFileId);
+    public async getWebPlaybackFilePath(
+        videoFileId: apid.VideoFileId,
+        audioIndex?: number,
+    ): Promise<VideoFilePathInfo | null> {
+        const key = `${videoFileId}:${audioIndex ?? 'original'}`;
+        const existing = this.webPlaybackPrepareTasks.get(key);
         if (typeof existing !== 'undefined') {
             return existing;
         }
 
-        const task = this.prepareWebPlaybackFile(videoFileId);
-        this.webPlaybackPrepareTasks.set(videoFileId, task);
+        const task = this.prepareWebPlaybackFile(videoFileId, audioIndex);
+        this.webPlaybackPrepareTasks.set(key, task);
         try {
             return await task;
         } finally {
-            if (this.webPlaybackPrepareTasks.get(videoFileId) === task) {
-                this.webPlaybackPrepareTasks.delete(videoFileId);
+            if (this.webPlaybackPrepareTasks.get(key) === task) {
+                this.webPlaybackPrepareTasks.delete(key);
             }
         }
     }
 
-    private async prepareWebPlaybackFile(videoFileId: apid.VideoFileId): Promise<VideoFilePathInfo | null> {
+    private async prepareWebPlaybackFile(
+        videoFileId: apid.VideoFileId,
+        audioIndex?: number,
+    ): Promise<VideoFilePathInfo | null> {
         const source = await this.getFullFilePath(videoFileId);
         if (source === null) {
             return null;
         }
-        if (source.mime !== 'video/x-matroska') {
+        if (audioIndex === undefined && source.mime !== 'video/x-matroska') {
             return source;
         }
 
         const sourceStat = await fs.promises.stat(source.path);
         const cacheKey = createHash('sha256')
+            .update(audioIndex === undefined ? '' : `audio:${audioIndex}\0`)
             .update(`${source.path}\0${sourceStat.size.toString(10)}\0${sourceStat.mtimeMs.toString(10)}`)
             .digest('hex')
             .slice(0, 20);
@@ -136,6 +143,10 @@ export default class VideoApiModel implements IVideoApiModel {
             return { path: targetPath, mime: 'video/mp4' };
         }
 
+        const selectedAudio =
+            audioIndex === undefined ? undefined : (await this.getAudioTracks(videoFileId)).items[audioIndex];
+        if (audioIndex !== undefined && selectedAudio === undefined) throw new Error('AudioTrackNotFound');
+        const convertAudio = selectedAudio !== undefined && selectedAudio.codecName !== 'aac';
         const videoCodec = await this.getPrimaryVideoCodec(source.path);
         if (videoCodec !== 'hevc' && videoCodec !== 'h264' && videoCodec !== 'av1') {
             throw new Error(`WebPlaybackRemuxUnsupportedVideoCodec: ${videoCodec}`);
@@ -156,7 +167,7 @@ export default class VideoApiModel implements IVideoApiModel {
             '-map',
             '0:v:0',
             '-map',
-            '0:a?',
+            audioIndex === undefined ? '0:a?' : `0:a:${audioIndex}`,
             '-sn',
             '-dn',
             '-map_metadata',
@@ -166,7 +177,9 @@ export default class VideoApiModel implements IVideoApiModel {
             '-c:v',
             'copy',
             '-c:a',
-            'copy',
+            convertAudio ? 'aac' : 'copy',
+            ...(convertAudio ? ['-b:a', '256k'] : []),
+            ...(audioIndex === undefined ? [] : ['-disposition:a:0', 'default']),
         ];
         if (videoCodec === 'hevc') {
             args.push('-tag:v', 'hvc1');
@@ -418,6 +431,57 @@ export default class VideoApiModel implements IVideoApiModel {
         }
 
         return this.videoUtil.getMpegTsRecordingTime(filePath);
+    }
+
+    public async getAudioTracks(videoFileId: apid.VideoFileId): Promise<apid.VideoAudioTracks> {
+        const analysis = await this.videoAnalysis.get(videoFileId);
+        let audio = analysis.streams.filter(stream => stream.type === 'audio');
+        // A multiplex can contain other services. Use the same service as the TS preprocessor.
+        if (audio.length > 1) {
+            const file = await this.videoFileDB.findId(videoFileId);
+            if (file?.type === 'ts') {
+                const input = this.videoUtil.getFullFilePathFromVideoFile(file);
+                if (input === null) throw new Error('VideoFileIsUndefined');
+                const use = await recordedUseClient.acquire({
+                    recordedId: file.recordedId,
+                    videoFileId,
+                    purpose: 'analysis',
+                });
+                try {
+                    const service = analysis.ts?.serviceId ?? (await this.videoUtil.getMpegTsServiceId(input));
+                    if (service === null) throw new Error('AudioServiceNotFound');
+                    const { stdout } = await this.runProcess(
+                        this.configuration.getConfig().ffprobe,
+                        [
+                            '-v',
+                            'error',
+                            '-select_streams',
+                            `p:${service}:a`,
+                            '-show_entries',
+                            'stream=index',
+                            '-of',
+                            'csv=p=0',
+                            input,
+                        ],
+                        30000,
+                        'AudioTracks',
+                    );
+                    const indexes = new Set(stdout.trim().split(/\s+/).filter(Boolean).map(Number));
+                    audio = audio.filter(track => indexes.has(track.index));
+                } finally {
+                    await use.release();
+                }
+            }
+        }
+        return {
+            items: audio.map((stream, audioIndex) => ({
+                audioIndex,
+                title: stream.title,
+                language: stream.language,
+                codecName: stream.codec,
+                isDefault: stream.isDefault,
+            })),
+        };
     }
 
     public async getSubtitles(videoFileId: apid.VideoFileId): Promise<apid.VideoSubtitles> {

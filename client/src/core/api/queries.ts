@@ -94,6 +94,7 @@ import type {
     SubtitleTransferTask,
     SubtitleRenameOption,
     SubtitleReorderOption,
+    VideoAudioTracks,
     VideoSubtitles,
     VideoSubtitleText,
     VersionInfo,
@@ -473,6 +474,9 @@ export const api = {
     },
     async getVideoInfo(videoFileId: VideoFileId, force = false): Promise<VideoAnalysisInfo> {
         return (await apiClient.request<VideoAnalysisInfo>({ method: force ? 'POST' : 'GET', url: `/videos/${videoFileId}/info` })).data;
+    },
+    async getVideoAudioTracks(videoFileId: VideoFileId): Promise<VideoAudioTracks> {
+        return (await apiClient.get<VideoAudioTracks>(`/videos/${videoFileId}/audioTracks`)).data;
     },
     async getVideoSubtitles(videoFileId: VideoFileId): Promise<VideoSubtitles> {
         return (await apiClient.get<VideoSubtitles>(`/videos/${videoFileId}/subtitles`)).data;

@@ -304,6 +304,16 @@ test('watch path carries the separate comment track only when streaming comments
     assert.equal(new URLSearchParams(disabledPath.split('?')[1]).has('danmakuSubtitleIndex'), false);
 });
 
+test('audio selection uses the PLAY remux endpoint and survives HLS resume alongside captions', () => {
+    assert.equal(recorded.getRecordedVideoPlayURL(22, 0), '/base/api/videos/22/web?audioIndex=0');
+    const url = recorded.getRecordedStreamURL(22, 'HLS', 0, '720p', streamSettings(true), 2, 'prepared', 95, 'session', 3);
+    const params = new URLSearchParams(url.split('?')[1]);
+    assert.equal(params.get('audioIndex'), '3');
+    assert.equal(params.get('subtitleIndex'), '2');
+    assert.equal(params.get('subtitleFileKey'), 'prepared');
+    assert.equal(Number(params.get('ss')), 95);
+});
+
 test('server playlist URL never receives the client-selected comment track', () => {
     const originalWindow = global.window;
     global.window = { location: { pathname: '/base/' } };
@@ -312,6 +322,7 @@ test('server playlist URL never receives the client-selected comment track', () 
         const params = new URLSearchParams(url.split('?')[1]);
         assert.equal(params.get('subtitleIndex'), '2');
         assert.equal(params.has('danmakuSubtitleIndex'), false);
+        assert.equal(params.has('audioIndex'), false);
     } finally {
         if (originalWindow === undefined) delete global.window;
         else global.window = originalWindow;

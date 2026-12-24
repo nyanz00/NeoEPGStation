@@ -68,6 +68,7 @@ interface RecordedStreamConfig {
 }
 
 interface RecordedVODHLSVideoInfo {
+    audioCount?: number;
     duration: number;
     filePath: string;
     size: number;
@@ -248,6 +249,7 @@ interface RecordedVodHlsMuxSessionOption {
     startPosition: number;
     startSequence: number;
     preprocessor: ProcessUtil.Cmds;
+    audioSelector?: ProcessUtil.Cmds;
     command: string;
     fallbackCommand?: string;
     preserveTimestamps?: boolean;
@@ -483,7 +485,17 @@ class RecordedVodHlsMuxSession {
             }
             if (!pre.stdin || !pre.stdout || !encoder.stdin || !encoder.stdout || !muxer.stdin)
                 throw new Error('SegmentStreamIsNull');
-            this.fileStream.pipe(pre.stdin);
+            const selector = this.option.audioSelector;
+            if (selector !== undefined) {
+                const select = create('audio selector', selector.bin, selector.args);
+                if (!select.stdin || !select.stdout) throw new Error('SegmentStreamIsNull');
+                select.stdin.on('error', error => this.failAttempt(error, generation));
+                select.stdout.on('error', error => this.failAttempt(error, generation));
+                this.fileStream.pipe(select.stdin);
+                select.stdout.pipe(pre.stdin);
+            } else {
+                this.fileStream.pipe(pre.stdin);
+            }
             pre.stdout.pipe(encoder.stdin);
             encoder.stdout.pipe(muxer.stdin);
         } catch (error) {
@@ -583,6 +595,7 @@ interface EncodedVodHlsMuxSessionOption {
     encoder?: apid.RecordedStreanOption['encoder'];
     client?: apid.RecordedStreanOption['client'];
     isHevc?: boolean;
+    audioIndex?: number;
     subtitleIndex?: number;
     subtitlePath?: string;
     subtitleStyle: SubtitleBurnInStyle;
@@ -728,6 +741,7 @@ class EncodedVodHlsMuxSession {
             qualityName: this.option.qualityName,
             encoder: this.option.encoder,
             isHevc: this.option.isHevc,
+            audioIndex: this.option.audioIndex,
             subtitlePath: subtitlePath,
             inputVideoCodec: this.option.videoInfo.videoCodecName,
             inputPixelFormat: this.option.videoInfo.videoPixelFormat,
@@ -1962,6 +1976,14 @@ export default class StreamApiModel implements IStreamApiModel {
         create: () => Promise<RecordedVodHlsMuxSession | EncodedVodHlsMuxSession>,
     ): Promise<RecordedVodHlsMuxSession | EncodedVodHlsMuxSession> {
         const profile = this.createRecordedVodHlsSessionProfileKey(option, videoInfo.filePath, segmentDuration);
+        if (
+            option.audioIndex !== undefined &&
+            (!Number.isSafeInteger(option.audioIndex) ||
+                option.audioIndex < 0 ||
+                (videoInfo.audioCount !== undefined && option.audioIndex >= videoInfo.audioCount))
+        ) {
+            throw new Error('AudioTrackNotFound');
+        }
         const key = this.createRecordedVodHlsSessionKey(option, profile, segmentDuration);
         const existing =
             kind === 'recorded' ? this.recordedVodHlsSessions.get(key) : this.encodedVodHlsSessions.get(key);
@@ -2032,7 +2054,11 @@ export default class StreamApiModel implements IStreamApiModel {
         }
 
         const config = this.configure.getConfig();
-        const preprocessor = await this.buildRecordedTsPreprocessor(option.videoFileId, videoInfo.tsInputInfo);
+        const preprocessor = await this.buildRecordedTsPreprocessor(
+            option.videoFileId,
+            videoInfo.tsInputInfo,
+            option.audioIndex,
+        );
         if (typeof preprocessor === 'undefined') {
             throw new Error('RecordedVODHLSPreprocessorIsUndefined');
         }
@@ -2057,6 +2083,7 @@ export default class StreamApiModel implements IStreamApiModel {
             encoder: option.encoder,
             isHevc: option.isHevc,
             start: startPosition,
+            audioIndex: preprocessor.audioSelector ? 0 : option.audioIndex,
             preroll: preroll,
         };
         const command = WatchStreamProfileUtil.buildRecordedVodHlsContinuousCommand(config, {
@@ -2090,6 +2117,7 @@ export default class StreamApiModel implements IStreamApiModel {
             startPosition: startPosition,
             startSequence: requestedStartSequence,
             preprocessor: preprocessor,
+            audioSelector: preprocessor.audioSelector,
             command: command,
             fallbackCommand: fallbackCommand,
             preserveTimestamps:
@@ -2159,6 +2187,7 @@ export default class StreamApiModel implements IStreamApiModel {
             encoder: option.encoder,
             client: option.client,
             isHevc: option.isHevc,
+            audioIndex: option.audioIndex,
             subtitleIndex: option.subtitleIndex,
             subtitlePath: preparedSubtitlePath,
             subtitleStyle: {
@@ -2209,6 +2238,7 @@ export default class StreamApiModel implements IStreamApiModel {
             option.quality ?? '',
             option.encoder ?? '',
             typeof option.isHevc === 'undefined' ? '' : option.isHevc === true ? 'hevc' : 'h264',
+            ...(option.audioIndex === undefined ? [] : [`audio:${option.audioIndex}`]),
             typeof option.subtitleIndex === 'undefined' ? '' : option.subtitleIndex.toString(10),
             option.subtitleFileKey ?? '',
             option.subtitleSize ?? 100,
@@ -2372,6 +2402,7 @@ export default class StreamApiModel implements IStreamApiModel {
             duration,
             filePath: filePath,
             size: analysis.size,
+            audioCount: analysis.streams.filter(stream => stream.type === 'audio').length,
             videoCodecName: analysis.videoCodec ?? undefined,
             videoPixelFormat: analysis.pixelFormat ?? undefined,
             frameRate: analysis.frameRate ?? undefined,
@@ -2401,6 +2432,7 @@ export default class StreamApiModel implements IStreamApiModel {
         if (typeof option.isHevc !== 'undefined') {
             params.set('hevc', option.isHevc === true ? '1' : '0');
         }
+        if (option.audioIndex !== undefined) params.set('audioIndex', option.audioIndex.toString(10));
         if (typeof option.subtitleIndex !== 'undefined') {
             params.set('subtitleIndex', option.subtitleIndex.toString(10));
         }
@@ -2430,7 +2462,8 @@ export default class StreamApiModel implements IStreamApiModel {
     private async buildRecordedTsPreprocessor(
         videoFileId: apid.VideoFileId,
         cachedTsInputInfo?: RecordedTsInputInfo,
-    ): Promise<ProcessUtil.Cmds | undefined> {
+        audioIndex?: number,
+    ): Promise<(ProcessUtil.Cmds & { audioSelector?: ProcessUtil.Cmds }) | undefined> {
         const config = this.configure.getConfig();
         const video = await this.videoFileDB.findId(videoFileId);
         if (video === null) {
@@ -2468,7 +2501,43 @@ export default class StreamApiModel implements IStreamApiModel {
                 `database=${channel.serviceId.toString(10)}`,
         );
 
-        return WatchStreamProfileUtil.buildTsreadexLiveCommand(config, serviceId);
+        const preprocessor = WatchStreamProfileUtil.buildTsreadexLiveCommand(config, serviceId);
+        // tsreadex can replace the second stream with silence and drops later ones.
+        // Feed the requested audio as the primary stream before normal TS processing.
+        if (!preprocessor || audioIndex === undefined || audioIndex === 0) return preprocessor;
+        const program = `0:p:${serviceId}`;
+        return {
+            ...preprocessor,
+            audioSelector: {
+                bin: config.ffmpeg,
+                args: [
+                    '-v',
+                    'error',
+                    '-copyts',
+                    '-f',
+                    'mpegts',
+                    '-i',
+                    'pipe:0',
+                    '-map',
+                    `${program}:v:0`,
+                    '-map',
+                    `${program}:a:${audioIndex}`,
+                    '-map',
+                    `${program}:s?`,
+                    '-map',
+                    `${program}:d?`,
+                    '-c',
+                    'copy',
+                    '-mpegts_service_id',
+                    String(serviceId),
+                    '-mpegts_copyts',
+                    '1',
+                    '-f',
+                    'mpegts',
+                    'pipe:1',
+                ],
+            },
+        };
     }
 
     private async getRecordedTsInputInfo(videoFileId: apid.VideoFileId): Promise<RecordedTsInputInfo | undefined> {
