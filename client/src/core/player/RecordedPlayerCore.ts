@@ -68,7 +68,7 @@ export interface RecordedPlayerState {
 export interface RecordedPlayerCoreOption {
     container: HTMLElement;
     src: string;
-    mseAudio?: { index: number; position: number; fallback: () => void };
+    mseAudio?: { index: number; position: number; fallback: () => void; rejected: (previous: number) => void };
     type: RecordedPlayerSourceType;
     enableAribSubtitle: boolean;
     enableDanmaku: boolean;
@@ -105,6 +105,8 @@ export class RecordedPlayerCore {
     private readonly option: RecordedPlayerCoreOption;
     private player: DPlayerInstance | null = null;
     private disposeMse?: () => void;
+    private selectedAudio?: number;
+    private switchAudio?: (index: number) => void;
     private jikkyoCore: RecordedJikkyoCommentCore | null = null;
     private pendingComments: JikkyoComment[] = [];
     private commentFlushQueued = false;
@@ -134,6 +136,11 @@ export class RecordedPlayerCore {
 
     public getVideoElement(): HTMLVideoElement | null {
         return this.player?.video ?? null;
+    }
+
+    public setAudioTrack(index: number): void {
+        this.selectedAudio = index;
+        this.switchAudio?.(index);
     }
 
     public showControls(): void {
@@ -216,6 +223,7 @@ export class RecordedPlayerCore {
             const url = URL.createObjectURL(media);
             video.url = url;
             this.disposeMse = () => {
+                this.switchAudio = undefined;
                 controller.abort();
                 URL.revokeObjectURL(url);
             };
@@ -232,7 +240,14 @@ export class RecordedPlayerCore {
                     if (!element) return;
                     element.addEventListener('error', () => fail(element.error), { signal });
                     void import('./recordedMse')
-                        .then(({ streamRecording }) => streamRecording(media, element, this.option.src, audio.index, restartState?.position ?? audio.position, signal, fail))
+                        .then(({ streamRecording }) =>
+                            streamRecording(media, element, this.option.src, audio.index, restartState?.position ?? audio.position, signal, fail, audio.rejected),
+                        )
+                        .then(select => {
+                            if (signal.aborted) return;
+                            this.switchAudio = select;
+                            if (this.selectedAudio !== undefined) select(this.selectedAudio);
+                        })
                         .catch(fail);
                 },
                 { once: true, signal },
