@@ -882,6 +882,7 @@ export interface VideoAudioTrack {
 }
 
 export interface VideoAudioTracks {
+    selectedAudioIndex?: number;
     items: VideoAudioTrack[];
 }
 

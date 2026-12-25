@@ -68,7 +68,7 @@ export interface RecordedPlayerState {
 export interface RecordedPlayerCoreOption {
     container: HTMLElement;
     src: string;
-    mseAudio?: { index: number; position: number; fallback: () => void; rejected: (previous: number) => void };
+    mseAudio?: { index: number; position: number; fallback: () => void; rejected: (previous: number) => void; applied: (index: number) => void };
     type: RecordedPlayerSourceType;
     enableAribSubtitle: boolean;
     enableDanmaku: boolean;
@@ -241,7 +241,7 @@ export class RecordedPlayerCore {
                     element.addEventListener('error', () => fail(element.error), { signal });
                     void import('./recordedMse')
                         .then(({ streamRecording }) =>
-                            streamRecording(media, element, this.option.src, audio.index, restartState?.position ?? audio.position, signal, fail, audio.rejected),
+                            streamRecording(media, element, this.option.src, audio.index, restartState?.position ?? audio.position, signal, fail, audio.rejected, audio.applied),
                         )
                         .then(select => {
                             if (signal.aborted) return;

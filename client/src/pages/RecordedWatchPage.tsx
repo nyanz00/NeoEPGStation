@@ -69,7 +69,8 @@ const PLAY_SUBTITLE_PREVIEW_LOOK_BEHIND = 30;
 const PLAY_SUBTITLE_PREVIEW_DURATION = 3 * 60 + PLAY_SUBTITLE_PREVIEW_LOOK_BEHIND;
 
 interface PlayerSource {
-    mseAudio?: { index: number; fallback: () => void; rejected: (previous: number) => void };
+    mseAudio?: { index: number; fallback: () => void; rejected: (previous: number) => void; applied: (index: number) => void };
+    onStreamReady?: () => void;
     src: string;
     type: RecordedPlayerSourceType;
     enableAribSubtitle: boolean;
@@ -224,6 +225,7 @@ function RecordedPlayer({
         setVideo(null);
         rendererRef.current.clear();
         onCommentsReset();
+        const audioEvents = new AbortController();
         const core = new RecordedPlayerCore({
             container: container.current,
             src: source.src,
@@ -244,6 +246,10 @@ function RecordedPlayer({
             onQualityChange: index => qualityChangeRef.current?.(index),
             autoplay: resumePlaying && !playbackBlockedRef.current,
             onReady: (nextVideo, restartState) => {
+                if (source.onStreamReady) {
+                    if (nextVideo.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) source.onStreamReady();
+                    else nextVideo.addEventListener('canplay', source.onStreamReady, { once: true, signal: audioEvents.signal });
+                }
                 const position = restartState?.position ?? startPosition;
                 playbackResumeRef.current = restartState === undefined ? resumePlaying : !restartState.paused;
                 setVideo(nextVideo);
@@ -267,6 +273,7 @@ function RecordedPlayer({
         coreRef.current = core;
         void core.init();
         return () => {
+            audioEvents.abort();
             onVideoReady(null);
             coreRef.current = null;
             rendererRef.current.clear();
@@ -1080,19 +1087,38 @@ export function RecordedWatchPage(): ReactNode {
         [subtitleDanmaku, subtitleItems],
     );
     const audioTracks = useQuery({
-        queryKey: ['video-audio-tracks', videoFileId],
-        queryFn: () => api.getVideoAudioTracks(videoFileId),
+        queryKey: ['video-audio-tracks', videoFileId, playbackUserId],
+        queryFn: () => api.getVideoAudioTracks(videoFileId, playbackUserId),
         enabled: valid && selectedVideo !== undefined,
-        staleTime: 60000,
+        gcTime: 0,
+        staleTime: Infinity,
         retry: 1,
     });
-    const [audioSelection, setAudioSelection] = useState<{ videoFileId: number; index: number } | null>(null);
-    const audioIndex = audioSelection?.videoFileId === videoFileId ? audioSelection.index : undefined;
+    type AudioSelection = { videoFileId: number; userId: number | null; index: number };
+    const [audioSelection, setAudioSelection] = useState<AudioSelection | null>(null);
+    const pendingAudio = useRef<AudioSelection | null>(null);
+    const audioWrites = useRef(Promise.resolve());
+    const audioApplied = useCallback(
+        (index: number) => {
+            const pending = pendingAudio.current;
+            if (!pending || pending.videoFileId !== videoFileId || pending.userId !== playbackUserId || pending.index !== index) return;
+            pendingAudio.current = null;
+            if (playbackUserId === null) return;
+            audioWrites.current = audioWrites.current
+                .then(() => api.saveVideoAudioTrack(videoFileId, playbackUserId, index))
+                .catch(() => {
+                    notify('音声の選択を保存できませんでした。', 'warning');
+                });
+        },
+        [notify, playbackUserId, videoFileId],
+    );
+    const tracks = audioTracks.data?.items;
+    const savedIndex = audioTracks.data?.selectedAudioIndex;
+    const initialAudio =
+        tracks && tracks.length > 1 ? (tracks.find(track => track.audioIndex === savedIndex)?.audioIndex ?? tracks.find(track => track.isDefault)?.audioIndex ?? 0) : undefined;
+    const audioIndex = audioSelection?.videoFileId === videoFileId && audioSelection.userId === playbackUserId ? audioSelection.index : initialAudio;
     const [failedMseFile, setFailedMseFile] = useState<number | null>(null);
-    const playDefault =
-        !streaming && failedMseFile !== videoFileId && audioTracks.data && audioTracks.data.items.length > 1
-            ? (audioTracks.data.items.find(track => track.isDefault)?.audioIndex ?? 0)
-            : undefined;
+    const playDefault = !streaming && failedMseFile !== videoFileId ? initialAudio : undefined;
     const streamAudioIndex = streaming ? audioIndex : undefined;
     const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
     const [playerWidth, setPlayerWidth] = useState(0);
@@ -1125,7 +1151,8 @@ export function RecordedWatchPage(): ReactNode {
                         setResumePosition(video.currentTime);
                         setResumePlaying(!video.paused);
                     }
-                    setAudioSelection({ videoFileId, index });
+                    pendingAudio.current = { videoFileId, userId: playbackUserId, index };
+                    setAudioSelection(pendingAudio.current);
                 },
             });
         }
@@ -1163,6 +1190,7 @@ export function RecordedWatchPage(): ReactNode {
         subtitleDanmaku,
         audioIndex,
         audioTracks.data,
+        playbackUserId,
         playDefault,
         streaming,
         videoFileId,
@@ -1617,22 +1645,24 @@ export function RecordedWatchPage(): ReactNode {
             setResumePlaying(!video.paused);
         }
         setFailedMseFile(videoFileId);
+        pendingAudio.current = null;
         setAudioSelection(null);
         notify('音声切り替えを利用できないため、通常再生に戻します。', 'warning');
     }, [notify, videoFileId]);
     const rejectAudioTrack = useCallback(
         (previous: number) => {
-            setAudioSelection({ videoFileId, index: previous });
+            pendingAudio.current = null;
+            setAudioSelection({ videoFileId, userId: playbackUserId, index: previous });
             notify('選択した音声を再生できません。', 'warning');
         },
-        [notify, videoFileId],
+        [notify, playbackUserId, videoFileId],
     );
     const source = useMemo<PlayerSource | null>(() => {
         if (!valid || selectedVideo === undefined) return null;
         if (!streaming)
             return {
                 src: getRecordedVideoPlayURL(videoFileId, playDefault),
-                mseAudio: playDefault === undefined ? undefined : { index: playDefault, fallback: restoreOriginalAudio, rejected: rejectAudioTrack },
+                mseAudio: playDefault === undefined ? undefined : { index: playDefault, fallback: restoreOriginalAudio, rejected: rejectAudioTrack, applied: audioApplied },
                 type: 'normal',
                 enableAribSubtitle: false,
                 commentsUrl: usesJikkyo ? withBasePath(`/api/videos/${videoFileId.toString(10)}/comments`) : undefined,
@@ -1652,12 +1682,14 @@ export function RecordedWatchPage(): ReactNode {
                 streamAudioIndex,
             ),
             type: 'hls',
+            onStreamReady: streamAudioIndex === undefined ? undefined : () => audioApplied(streamAudioIndex),
             enableAribSubtitle: selectedVideo.type === 'ts' && streamType === 'HLS-TS',
             commentsUrl: usesJikkyo ? withBasePath(`/api/videos/${videoFileId.toString(10)}/comments`) : undefined,
             vodSessionId,
         };
     }, [
         streamAudioIndex,
+        audioApplied,
         playDefault,
         rejectAudioTrack,
         mode,
@@ -1751,7 +1783,7 @@ export function RecordedWatchPage(): ReactNode {
                 <Alert severity="error" sx={{ m: 2 }}>
                     再生パラメーターが正しくありません。録画詳細から再生方法を選び直してください。
                 </Alert>
-            ) : recorded.isPending || (playbackUserId !== null && playback.isPending) || (!streaming && valid && selectedVideo !== undefined && audioTracks.isPending) ? (
+            ) : recorded.isPending || (playbackUserId !== null && playback.isPending) || (valid && selectedVideo !== undefined && audioTracks.isPending) ? (
                 <Stack spacing={1.5} sx={{ minHeight: '100dvh', alignItems: 'center', justifyContent: 'center' }}>
                     <CircularProgress />
                     <Typography color="text.secondary">録画ファイル情報を取得しています…</Typography>

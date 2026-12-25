@@ -39,11 +39,16 @@ for (const prefix of ['', '/neo']) {
             },
         });
         container.bind('IRecordedPlaybackApiModel').toConstantValue({ get: async (id, user) => ({ id, user }) });
+        const audioSelections = new Map();
         container.bind('IVideoApiModel').toConstantValue({
             prepareSubtitle: async (video, subtitle) => ({ video, subtitle }),
-            getAudioTracks: async video => {
+            saveAudioSelection: async (video, user, audioIndex) => {
                 assert.equal(video, 123);
-                return { items: [{ audioIndex: 0, isDefault: true }, { audioIndex: 1, isDefault: false }] };
+                audioSelections.set(user, audioIndex);
+            },
+            getAudioTracks: async (video, user) => {
+                assert.equal(video, 123);
+                return { selectedAudioIndex: audioSelections.get(user), items: [{ audioIndex: 0, isDefault: true }, { audioIndex: 1, isDefault: false }] };
             },
         });
         container.bind('IStreamApiModel').toConstantValue({
@@ -128,6 +133,15 @@ for (const prefix of ['', '/neo']) {
             const response = await request('/api/videos/123/audioTracks');
             assert.equal(response.status, 200);
             assert.deepEqual((await response.json()).items.map(track => track.audioIndex), [0, 1]);
+            const headers = { 'X-EPGStation-User-Id': '42', 'Content-Type': 'application/json' };
+            const path = '/api/videos/123/audioTracks';
+            const save = audioIndex => request(path, { method: 'PUT', headers, body: JSON.stringify({ audioIndex }) });
+            assert.equal((await save(-1)).status, 400);
+            for (const index of [1, 0]) {
+                assert.equal((await save(index)).status, 204);
+                assert.equal((await (await request(path, { headers })).json()).selectedAudioIndex, index);
+                assert.equal((await (await request(path)).json()).selectedAudioIndex, undefined);
+            }
             const url = '/api/streams/recorded/123/vodhls/playlist?ss=10&mode=0&audioIndex=';
             for (const index of [0, 1]) {
                 const playlist = await request(url + index);

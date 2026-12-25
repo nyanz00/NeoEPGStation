@@ -23,7 +23,7 @@ export default class TvUserDB implements ITvUserDB {
 
         let hasError = false;
         try {
-            await queryRunner.manager.clear(TvUser);
+            await queryRunner.manager.deleteAll(TvUser);
             for (const item of items) {
                 await queryRunner.manager.insert(TvUser, item);
             }

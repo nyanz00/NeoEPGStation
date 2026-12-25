@@ -13,6 +13,8 @@ export interface VideoFileSizeSummary {
 }
 
 export default interface IVideoFileDB {
+    getAudioSelection(videoFileId: number, userId: number): Promise<number | undefined>;
+    saveAudioSelection(videoFileId: number, userId: number, audioIndex: number): Promise<void>;
     restore(items: VideoFile[]): Promise<void>;
     insertOnce(videoFile: VideoFile): Promise<apid.VideoFileId>;
     updateFilePath(option: UpdateFilePathOption): Promise<void>;

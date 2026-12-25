@@ -10,7 +10,8 @@ export interface VideoFilePathInfo {
 export default interface IVideoApiModel {
     getFullFilePath(videoFileId: apid.VideoFileId): Promise<VideoFilePathInfo | null>;
     getWebPlaybackFilePath(videoFileId: apid.VideoFileId, audioIndex?: number): Promise<VideoFilePathInfo | null>;
-    getAudioTracks(videoFileId: apid.VideoFileId): Promise<apid.VideoAudioTracks>;
+    getAudioTracks(videoFileId: apid.VideoFileId, userId?: number): Promise<apid.VideoAudioTracks>;
+    saveAudioSelection(videoFileId: apid.VideoFileId, userId: number, audioIndex: number): Promise<void>;
     getM3u8(host: string, isSecure: boolean, videoFileId: apid.VideoFileId): Promise<IPlayList | null>;
     deleteVideoFile(videoFileId: apid.VideoFileId): Promise<void>;
     getDuration(videoFileId: apid.VideoFileId): Promise<number>;

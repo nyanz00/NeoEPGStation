@@ -73,6 +73,7 @@ export async function streamRecording(
     signal: AbortSignal,
     fail: (error: unknown) => void,
     rejected: (previous: number) => void,
+    applied: (index: number) => void,
 ): Promise<(index: number) => void> {
     signal.throwIfAborted();
     const input = new Input({
@@ -90,6 +91,7 @@ export async function streamRecording(
     let current = initial;
     let currentIndex = index;
     let request = 0;
+    let awaitingAudio = false;
 
     // Each buffer owns its reader and write queue. Replacing audio never cancels the video reader.
     function createReader(firstTrack: Track) {
@@ -126,6 +128,7 @@ export async function streamRecording(
             bufferedGeneration = id;
             validFrom = switching ? packet.timestamp : 0;
             const boxes: Uint8Array[] = [];
+            let hasMedia = false;
             const collect = (box: Uint8Array) => boxes.push(box);
             const output = new Output({
                 target: new NullTarget(),
@@ -135,7 +138,10 @@ export async function streamRecording(
                     onFtyp: collect,
                     onMoov: collect,
                     onMoof: collect,
-                    onMdat: collect,
+                    onMdat: box => {
+                        hasMedia = true;
+                        collect(box);
+                    },
                 }),
             });
             const add = track.create(output);
@@ -145,6 +151,10 @@ export async function streamRecording(
                     await update(buffer, signal, () => buffer.appendBuffer(box as Uint8Array<ArrayBuffer>));
                 }
                 boxes.length = 0;
+                if (!stale() && hasMedia && track === current && awaitingAudio && buffer.buffered.length > 0) {
+                    awaitingAudio = false;
+                    applied(currentIndex);
+                }
             };
             try {
                 await output.start();
@@ -235,6 +245,7 @@ export async function streamRecording(
                 if (track.mime !== current.mime && !SourceBuffer.prototype.changeType) throw new Error('Cannot switch audio codec');
                 current = track;
                 currentIndex = next;
+                awaitingAudio = true;
                 sound.start(track, element.readyState ? element.currentTime : position, true);
             })
             .catch(() => {

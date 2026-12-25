@@ -475,8 +475,15 @@ export const api = {
     async getVideoInfo(videoFileId: VideoFileId, force = false): Promise<VideoAnalysisInfo> {
         return (await apiClient.request<VideoAnalysisInfo>({ method: force ? 'POST' : 'GET', url: `/videos/${videoFileId}/info` })).data;
     },
-    async getVideoAudioTracks(videoFileId: VideoFileId): Promise<VideoAudioTracks> {
-        return (await apiClient.get<VideoAudioTracks>(`/videos/${videoFileId}/audioTracks`)).data;
+    async getVideoAudioTracks(videoFileId: VideoFileId, userId: number | null): Promise<VideoAudioTracks> {
+        return (
+            await apiClient.get<VideoAudioTracks>(`/videos/${videoFileId}/audioTracks`, {
+                headers: userId === null ? { 'X-EPGStation-User-Id': 'master' } : playbackUserHeader(userId),
+            })
+        ).data;
+    },
+    async saveVideoAudioTrack(videoFileId: VideoFileId, userId: number, audioIndex: number): Promise<void> {
+        await apiClient.put(`/videos/${videoFileId}/audioTracks`, { audioIndex }, { headers: playbackUserHeader(userId) });
     },
     async getVideoSubtitles(videoFileId: VideoFileId): Promise<VideoSubtitles> {
         return (await apiClient.get<VideoSubtitles>(`/videos/${videoFileId}/subtitles`)).data;

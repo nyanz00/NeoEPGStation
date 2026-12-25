@@ -1,6 +1,7 @@
 import { inject, injectable } from 'inversify';
 import * as apid from '../../../api.js';
 import VideoFile from '../../db/entities/VideoFile.js';
+import VideoAudioSelection from '../../db/entities/VideoAudioSelection.js';
 import IPromiseRetry from '../IPromiseRetry.js';
 import IDBOperator from './IDBOperator.js';
 import IVideoFileDB, { UpdateFilePathOption, VideoFileSizeSummary } from './IVideoFileDB.js';
@@ -13,6 +14,18 @@ export default class VideoFileDB implements IVideoFileDB {
     constructor(@inject('IDBOperator') op: IDBOperator, @inject('IPromiseRetry') promieRetry: IPromiseRetry) {
         this.op = op;
         this.promieRetry = promieRetry;
+    }
+
+    public async getAudioSelection(videoFileId: number, userId: number): Promise<number | undefined> {
+        const db = await this.op.getConnection();
+        return (await db.getRepository(VideoAudioSelection).findOneBy({ videoFileId, userId }))?.audioIndex;
+    }
+
+    public async saveAudioSelection(videoFileId: number, userId: number, audioIndex: number): Promise<void> {
+        const db = await this.op.getConnection();
+        await db
+            .getRepository(VideoAudioSelection)
+            .upsert({ videoFileId, userId, audioIndex }, ['videoFileId', 'userId']);
     }
 
     /**
@@ -31,7 +44,7 @@ export default class VideoFileDB implements IVideoFileDB {
         let hasError = false;
         try {
             // 削除
-            await queryRunner.manager.clear(VideoFile);
+            await queryRunner.manager.deleteAll(VideoFile);
 
             // 挿入処理
             for (const item of items) {

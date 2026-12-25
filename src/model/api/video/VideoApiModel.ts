@@ -433,7 +433,15 @@ export default class VideoApiModel implements IVideoApiModel {
         return this.videoUtil.getMpegTsRecordingTime(filePath);
     }
 
-    public async getAudioTracks(videoFileId: apid.VideoFileId): Promise<apid.VideoAudioTracks> {
+    public async saveAudioSelection(videoFileId: apid.VideoFileId, userId: number, audioIndex: number): Promise<void> {
+        if (userId <= 0 || !Number.isSafeInteger(audioIndex) || audioIndex < 0)
+            throw new Error('InvalidAudioSelection');
+        const { items } = await this.getAudioTracks(videoFileId);
+        if (!items[audioIndex]) throw new Error('AudioTrackNotFound');
+        await this.videoFileDB.saveAudioSelection(videoFileId, userId, audioIndex);
+    }
+
+    public async getAudioTracks(videoFileId: apid.VideoFileId, userId = 0): Promise<apid.VideoAudioTracks> {
         const analysis = await this.videoAnalysis.get(videoFileId);
         let audio = analysis.streams.filter(stream => stream.type === 'audio');
         // A multiplex can contain other services. Use the same service as the TS preprocessor.
@@ -473,7 +481,10 @@ export default class VideoApiModel implements IVideoApiModel {
                 }
             }
         }
+        const selected =
+            userId > 0 && audio.length > 1 ? await this.videoFileDB.getAudioSelection(videoFileId, userId) : undefined;
         return {
+            ...(selected !== undefined && audio[selected] ? { selectedAudioIndex: selected } : {}),
             items: audio.map((stream, audioIndex) => ({
                 audioIndex,
                 title: stream.title,

@@ -11,6 +11,7 @@ import DropLogFile from './db/entities/DropLogFile.js';
 import Recorded from './db/entities/Recorded.js';
 import RecordedHistory from './db/entities/RecordedHistory.js';
 import RecordedPlayback from './db/entities/RecordedPlayback.js';
+import VideoAudioSelection from './db/entities/VideoAudioSelection.js';
 import RecordedTag from './db/entities/RecordedTag.js';
 import Reserve from './db/entities/Reserve.js';
 import Thumbnail from './db/entities/Thumbnail.js';
@@ -47,6 +48,7 @@ interface BackupData {
     annictRecordedEpisodeItems?: AnnictRecordedEpisode[];
     annictEpisodeWatchItems?: AnnictEpisodeWatch[];
     recordedPlaybackItems?: RecordedPlayback[];
+    videoAudioSelections?: VideoAudioSelection[];
     annictSettings?: unknown;
     discordNotificationSettings?: unknown;
     ruleItems: RuleWithCnt[];
@@ -236,6 +238,7 @@ class DBTools {
             annictRecordedEpisodeItems,
             annictEpisodeWatchItems,
             recordedPlaybackItems,
+            videoAudioSelections: await connection.getRepository(VideoAudioSelection).find(),
             annictSettings: this.readOptionalJson(path.join(this.dataRoot, 'annict', 'settings.json')),
             discordNotificationSettings: this.readOptionalJson(
                 path.join(this.dataRoot, 'viewer-profiles', 'discord-notification.json'),
@@ -343,6 +346,9 @@ class DBTools {
 
         this.log.system.info('video file');
         await this.videoFileDB.restore(backup.videoFileItems);
+        if (backup.videoAudioSelections?.length) {
+            await connection.getRepository(VideoAudioSelection).save(backup.videoAudioSelections, { chunk: 100 });
+        }
 
         this.log.system.info('recorded history');
         await this.recordedHistoryDB.restore(backup.recordedHistoryItems);
@@ -382,6 +388,7 @@ class DBTools {
         delete legacyBackup.annictRecordedEpisodeItems;
         delete legacyBackup.annictEpisodeWatchItems;
         delete legacyBackup.recordedPlaybackItems;
+        delete legacyBackup.videoAudioSelections;
         delete legacyBackup.annictSettings;
         delete legacyBackup.discordNotificationSettings;
 

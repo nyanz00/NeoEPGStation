@@ -2054,6 +2054,10 @@ components:
             required:
                 - items
             properties:
+                selectedAudioIndex:
+                    description: アクティブユーザーが前回選択した音声トラック
+                    type: integer
+                    minimum: 0
                 items:
                     type: array
                     items:
