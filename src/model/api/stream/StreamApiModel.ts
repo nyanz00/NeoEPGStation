@@ -68,6 +68,7 @@ interface RecordedStreamConfig {
 }
 
 interface RecordedVODHLSVideoInfo {
+    width?: number;
     audioCount?: number;
     duration: number;
     filePath: string;
@@ -744,6 +745,7 @@ class EncodedVodHlsMuxSession {
             audioIndex: this.option.audioIndex,
             subtitlePath: subtitlePath,
             inputVideoCodec: this.option.videoInfo.videoCodecName,
+            inputWidth: this.option.videoInfo.width,
             inputPixelFormat: this.option.videoInfo.videoPixelFormat,
             frameRate: this.option.videoInfo.frameRate,
             duration: Math.max(0.001, this.option.videoInfo.duration - this.option.startPosition),
@@ -2084,6 +2086,7 @@ export default class StreamApiModel implements IStreamApiModel {
             isHevc: option.isHevc,
             start: startPosition,
             audioIndex: preprocessor.audioSelector ? 0 : option.audioIndex,
+            inputWidth: videoInfo.width,
             preroll: preroll,
         };
         const command = WatchStreamProfileUtil.buildRecordedVodHlsContinuousCommand(config, {
@@ -2402,6 +2405,7 @@ export default class StreamApiModel implements IStreamApiModel {
             duration,
             filePath: filePath,
             size: analysis.size,
+            width: analysis.width ?? undefined,
             audioCount: analysis.streams.filter(stream => stream.type === 'audio').length,
             videoCodecName: analysis.videoCodec ?? undefined,
             videoPixelFormat: analysis.pixelFormat ?? undefined,

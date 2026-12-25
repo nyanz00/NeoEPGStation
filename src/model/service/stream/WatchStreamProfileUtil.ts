@@ -23,6 +23,7 @@ interface RecordedCommandOption {
 }
 
 interface RecordedVodHlsSegmentCommandOption {
+    inputWidth?: number;
     audioIndex?: number;
     start: number;
     duration: number;
@@ -62,6 +63,7 @@ interface EncodedVodHlsContinuousCommandOption extends Omit<RecordedVodHlsSegmen
 }
 
 interface WatchQuality extends WatchStreamQuality {
+    anamorphic1080?: boolean;
     isHevc: boolean;
     is60fps: boolean;
     videoBitrateMax: string;
@@ -342,7 +344,7 @@ namespace WatchStreamProfileUtil {
             throw new Error('ConfigIsUndefined');
         }
 
-        const quality = getQualityForRequest(config.watch, qualityName, option.isHevc);
+        const quality = getQualityForRequest(config.watch, qualityName, option.isHevc, option);
         const encoder = getEncoder(config, option.encoder);
         if (encoder !== 'FFmpeg') {
             return buildHWEncCRecordedVodHlsSegmentCommand(
@@ -355,7 +357,7 @@ namespace WatchStreamProfileUtil {
         }
 
         const videoCodec = getFFmpegVideoCodec(encoder, quality);
-        const videoFilter = `yadif=mode=0:parity=-1:deint=1,scale=${quality.width}:${quality.height}`;
+        const videoFilter = getRecordedTsVideoFilter(quality);
         const videoOptions = [
             `-c:v ${videoCodec}`,
             `-vf ${videoFilter}`,
@@ -389,7 +391,7 @@ namespace WatchStreamProfileUtil {
             throw new Error('ConfigIsUndefined');
         }
 
-        const quality = getQualityForRequest(config.watch, qualityName, option.isHevc);
+        const quality = getQualityForRequest(config.watch, qualityName, option.isHevc, option);
         const encoder = getEncoder(config, option.encoder);
         if (encoder !== 'FFmpeg') {
             return buildHWEncCRecordedVodHlsContinuousCommand(
@@ -402,7 +404,7 @@ namespace WatchStreamProfileUtil {
         }
 
         const videoCodec = getFFmpegVideoCodec(encoder, quality);
-        const videoFilter = `yadif=mode=0:parity=-1:deint=1,scale=${quality.width}:${quality.height}`;
+        const videoFilter = getRecordedTsVideoFilter(quality);
         const videoOptions = [
             `-c:v ${videoCodec}`,
             `-vf ${videoFilter}`,
@@ -447,7 +449,7 @@ namespace WatchStreamProfileUtil {
             throw new Error('ConfigIsUndefined');
         }
 
-        const quality = getQualityForRequest(config.watch, qualityName, option.isHevc);
+        const quality = getQualityForRequest(config.watch, qualityName, option.isHevc, option);
         const encoder = getEncoder(config, option.encoder);
         const videoCodec = getFFmpegVideoCodec(encoder, quality);
         const escapedInput = option.input.replace(/"/g, '\\"');
@@ -487,7 +489,7 @@ namespace WatchStreamProfileUtil {
             throw new Error('ConfigIsUndefined');
         }
 
-        const quality = getQualityForRequest(config.watch, qualityName, option.isHevc);
+        const quality = getQualityForRequest(config.watch, qualityName, option.isHevc, option);
         const encoder = getEncoder(config, option.encoder);
         const videoCodec = getFFmpegVideoCodec(encoder, quality);
         const hardwareDecode = getHardwareDecodeConfig(encoder, option.inputVideoCodec, option.inputPixelFormat);
@@ -610,7 +612,7 @@ namespace WatchStreamProfileUtil {
     ): ProcessUtil.Cmds => {
         const qualityName = option.qualityName ?? getRecordedDisplayQualityNames(config)[0];
         if (qualityName === undefined) throw new Error('ConfigIsUndefined');
-        const quality = getQualityForRequest(config.watch, qualityName, option.isHevc);
+        const quality = getQualityForRequest(config.watch, qualityName, option.isHevc, option);
         const timing = getEncodedVodHlsTiming(option.frameRate);
         const is10bit = quality.isHevc === true && config.watch?.hevc10bit === true;
         const hardwareDecode = getHardwareDecodeConfig('NVEncC', option.inputVideoCodec, option.inputPixelFormat);
@@ -654,6 +656,7 @@ namespace WatchStreamProfileUtil {
                 '--vpp-deband',
                 '--output-res',
                 `${quality.width}x${quality.height}`,
+                ...(quality.anamorphic1080 ? ['--dar', '16:9'] : []),
                 '--audio-stream',
                 option.audioIndex === undefined ? '1?:stereo' : `${option.audioIndex + 1}:stereo`,
                 '--audio-codec',
@@ -749,6 +752,11 @@ namespace WatchStreamProfileUtil {
         }, []);
     };
 
+    const getRecordedTsVideoFilter = (quality: WatchQuality): string => {
+        const scale = `scale=${quality.width}:${quality.height}`;
+        return `yadif=mode=0:parity=-1:deint=1,${scale}${quality.anamorphic1080 ? ',setdar=16/9' : ''}`;
+    };
+
     const buildEncodedVideoFilter = (
         subtitleSource: string | undefined,
         quality: WatchQuality,
@@ -794,6 +802,7 @@ namespace WatchStreamProfileUtil {
             filters.push(`scale=${quality.width}:${quality.height}`, `format=${is10bit ? 'yuv420p10le' : 'yuv420p'}`);
         }
 
+        if (quality.anamorphic1080) filters.push('setdar=16/9');
         return filters.join(',');
     };
 
@@ -890,6 +899,7 @@ namespace WatchStreamProfileUtil {
         watch: WatchStreamConfig | undefined,
         qualityName: string,
         isHevc: boolean | undefined,
+        recording?: Pick<RecordedVodHlsSegmentCommandOption, 'inputWidth'>,
     ): WatchQuality => {
         const baseName = stripHevcSuffix(qualityName);
         const resolvedName = isHevc === true ? `${baseName}-hevc` : baseName;
@@ -900,8 +910,14 @@ namespace WatchStreamProfileUtil {
             throw new Error('WatchQualityIsUndefined');
         }
 
+        // Built-in broadcast presets use 1440 anamorphic or 1920 square pixels.
+        // Keep live and explicitly configured resolutions independent of the recording.
+        const auto1080 = recording !== undefined && !custom && base.width === 1440 && base.height === 1080;
+        const width = auto1080 && (recording.inputWidth ?? 0) >= 1920 ? 1920 : base.width;
         return {
             ...base,
+            width,
+            anamorphic1080: auto1080 && width === 1440,
             isHevc: isHevc === true ? true : base.isHevc === true,
             is60fps: base.is60fps === true,
             videoBitrateMax: base.videoBitrateMax ?? base.videoBitrate,

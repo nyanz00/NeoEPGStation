@@ -376,6 +376,44 @@ test('HEVC 10-bit setting selects main10 and a 10-bit filter while disabled sele
     assert.doesNotMatch(argumentValue(eightBit.args, '-vf'), /yuv420p10le/);
 });
 
+test('1080p recording width and display aspect agree across native, subtitle burn-in and TS output', async () => {
+    for (const width of [1440, 1920]) {
+        const { model } = createAnalysisBackedPlaylistModel([{ ...videoAnalysis({ duration: 12, streamDuration: 12 }), width }]);
+        const inputWidth = (await model.getRecordedVODHLSVideoInfo(1)).width;
+        assert.equal(inputWidth, width);
+        for (const qualityName of ['1080p', '1080p-60fps']) {
+            for (const isHevc of [false, true]) {
+                const option = encodedCommandOption(30, 4, {
+                    qualityName, isHevc, inputWidth, inputVideoCodec: 'h264', inputPixelFormat: 'yuv420p',
+                });
+                const native = WatchStreamProfileUtil.buildEncodedVodHlsNVEncCommand(config(), option, 0, 'keys.txt');
+                assert.equal(argumentValue(native.args, '--output-res'), `${width}x1080`);
+                if (width === 1440) assert.equal(argumentValue(native.args, '--dar'), '16:9');
+                else assert.ok(!native.args.includes('--dar'));
+                const burn = WatchStreamProfileUtil.buildEncodedVodHlsContinuousCommand(config(), { ...option, subtitlePath: 'file.ass' });
+                const filter = argumentValue(burn.args, '-vf');
+                assert.ok(filter.includes(`scale_cuda=w=${width}:h=1080`));
+                assert.ok(filter.includes('ass='));
+                assert.equal(filter.includes('setdar=16/9'), width === 1440);
+                const ts = WatchStreamProfileUtil.buildRecordedVodHlsContinuousCommand(config(), { ...option, preroll: 0 });
+                assert.ok(ts.includes(`--output-res ${width}x1080`));
+                assert.ok(ts.includes('--dar 16:9'));
+            }
+        }
+    }
+});
+
+test('automatic recording width respects custom profiles and lower resolutions', () => {
+    const custom = config();
+    custom.watch.qualities = { '1080p': { width: 1440, height: 1080, videoBitrate: '5000K', audioBitrate: '128K' } };
+    for (const [qualityName, expected] of [['1080p', '1440x1080'], ['810p', '1440x810'], ['720p', '1280x720']]) {
+        const option = encodedCommandOption(30, 4, { qualityName, inputWidth: 1920 });
+        const { args } = WatchStreamProfileUtil.buildEncodedVodHlsNVEncCommand(custom, option, 0, 'keys.txt');
+        assert.equal(argumentValue(args, '--output-res'), expected);
+        assert.ok(!args.includes('--dar'));
+    }
+});
+
 test('NVEncC command fixes the GOP and keyframe file, and FFmpeg muxes with stream copy', () => {
     const timing = getEncodedVodHlsTiming(23.976);
     const option = encodedCommandOption(23.976, timing.segmentDuration, {
