@@ -8,6 +8,8 @@ interface LiveCommandOption {
     type: 'm2ts' | 'm2tsll';
     mode: number;
     channelType?: string;
+    networkId?: number;
+    serviceId?: number;
     qualityName?: string;
     encoder?: WatchStreamEncoder;
     isHevc?: boolean;
@@ -264,13 +266,24 @@ namespace WatchStreamProfileUtil {
         return result;
     };
 
+    // テレビ宮崎、あいテレビ、びわ湖放送、北日本放送、とちぎテレビ、秋田放送
+    const fullHdTerrestrialNetworks = new Set([31811, 31940, 32038, 32162, 32311, 32466]);
+    // WOWOWプライム・ライブ・シネマ、BS11
+    const fullHdBsServices = new Set([191, 192, 193, 211]);
+
+    const isFullHdLiveChannel = ({ networkId, serviceId }: LiveCommandOption): boolean =>
+        networkId !== undefined &&
+        (fullHdTerrestrialNetworks.has(networkId) ||
+            (networkId === 4 && serviceId !== undefined && fullHdBsServices.has(serviceId)));
+
     export const buildLiveMpegTsCommand = (config: IConfigFile, option: LiveCommandOption): string => {
         const qualityName = option.qualityName ?? getLiveDisplayQualityNames(config)[option.mode];
         if (typeof qualityName === 'undefined') {
             throw new Error('ConfigIsUndefined');
         }
 
-        const quality = getQualityForRequest(config.watch, qualityName, option.isHevc);
+        const source = isFullHdLiveChannel(option) ? { inputWidth: 1920 } : undefined;
+        const quality = getQualityForRequest(config.watch, qualityName, option.isHevc, source);
         const encoder = getEncoder(config, option.encoder);
         if (encoder === 'FFmpeg') {
             return buildFFmpegLiveCommand(config.ffmpeg, quality, option.type === 'm2tsll');
@@ -899,7 +912,7 @@ namespace WatchStreamProfileUtil {
         watch: WatchStreamConfig | undefined,
         qualityName: string,
         isHevc: boolean | undefined,
-        recording?: Pick<RecordedVodHlsSegmentCommandOption, 'inputWidth'>,
+        source?: { inputWidth?: number },
     ): WatchQuality => {
         const baseName = stripHevcSuffix(qualityName);
         const resolvedName = isHevc === true ? `${baseName}-hevc` : baseName;
@@ -911,9 +924,9 @@ namespace WatchStreamProfileUtil {
         }
 
         // Built-in broadcast presets use 1440 anamorphic or 1920 square pixels.
-        // Keep live and explicitly configured resolutions independent of the recording.
-        const auto1080 = recording !== undefined && !custom && base.width === 1440 && base.height === 1080;
-        const width = auto1080 && (recording.inputWidth ?? 0) >= 1920 ? 1920 : base.width;
+        // Live uses channel IDs; recordings use the measured width. Always honor custom profiles.
+        const auto1080 = source !== undefined && !custom && base.width === 1440 && base.height === 1080;
+        const width = auto1080 && (source.inputWidth ?? 0) >= 1920 ? 1920 : base.width;
         return {
             ...base,
             width,

@@ -159,6 +159,37 @@ test('FFmpeg encoded HLS command derives frame rate, GOP, and segment cut from o
     }
 });
 
+test('live 1080p uses channel IDs for the six terrestrial and four BS full HD services', async () => {
+    const model = Object.create(StreamApiModel.prototype);
+    const settings = config();
+    model.configure = { getConfig: () => settings };
+    const terrestrial = [31811, 31940, 32038, 32162, 32311, 32466].map(networkId => ({ networkId, channelType: 'GR', serviceId: 1 }));
+    const bs = [191, 192, 193, 211].map(serviceId => ({ networkId: 4, channelType: 'BS', serviceId }));
+    const option = { channelId: 1, mode: 0, quality: '1080p' };
+    for (const channel of [...terrestrial, ...bs]) {
+        model.channelDB = { findId: async () => channel };
+        for (const encoder of ['FFmpeg', 'QSVEncC', 'NVEncC', 'VCEEncC']) {
+            for (const isHevc of [false, true]) {
+                for (const quality of ['1080p', '1080p-60fps']) {
+                    const { cmd } = await model.getTsLiveConfig('m2ts', { ...option, encoder, quality, isHevc });
+                    assert.match(cmd, encoder === 'FFmpeg' ? /scale=1920:1080/ : /--output-res 1920x1080/);
+                }
+            }
+        }
+    }
+    for (const channel of [null, { networkId: 4, serviceId: 103 }, { networkId: 4, serviceId: 252 },
+        { networkId: 6, serviceId: 211 }, { networkId: 32736, serviceId: 191 }]) {
+        model.channelDB = { findId: async () => channel };
+        assert.match((await model.getTsLiveConfig('m2ts', option)).cmd, /--output-res 1440x1080/);
+    }
+    model.channelDB = { findId: async () => bs[3] };
+    assert.match((await model.getTsLiveConfig('m2tsll', option)).cmd, /--output-res 1920x1080/);
+    assert.match((await model.getTsLiveConfig('m2ts', { ...option, quality: '720p' })).cmd, /--output-res 1280x720/);
+    assert.equal((await model.getTsLiveConfig('m2ts', { ...option, quality: '無変換' })).cmd, undefined);
+    settings.watch.qualities = { '1080p': { width: 1440, height: 1080, videoBitrate: '5000K', audioBitrate: '128K' } };
+    assert.match((await model.getTsLiveConfig('m2ts', option)).cmd, /--output-res 1440x1080/);
+});
+
 test('recorded TS fast input keeps a bounded probe and provides a larger fallback', () => {
     const tsInputInfo = { serviceId: 1, videoPid: 101, audioPid: 102 };
     for (const encoder of ['FFmpeg', 'QSVEncC', 'NVEncC', 'VCEEncC']) {

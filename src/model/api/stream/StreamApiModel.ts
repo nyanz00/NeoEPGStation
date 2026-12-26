@@ -1493,6 +1493,8 @@ export default class StreamApiModel implements IStreamApiModel {
                     type: type,
                     mode: option.mode,
                     channelType: channel?.channelType,
+                    networkId: channel?.networkId,
+                    serviceId: channel?.serviceId,
                     qualityName: option.quality,
                     encoder: option.encoder,
                     isHevc: option.isHevc,
