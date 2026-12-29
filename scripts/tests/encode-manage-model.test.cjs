@@ -68,6 +68,7 @@ function createModel(encoder) {
     const model = Object.create(EncodeManageModel.prototype);
     Object.assign(model, {
         restorePromise: Promise.resolve(),
+        inspections: new Map(),
         concurrentEncodeNum: 1,
         waitQueue: [encoder],
         runningQueue: [],

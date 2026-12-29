@@ -20,8 +20,11 @@ import type {
     Config,
     CreateNewRecordedOption,
     DiscordNotificationSettings,
+    EncodeDetail,
     EncodeId,
     EncodeInfo,
+    EncodeLogs,
+    EncodeProfile,
     EditManualReserveOption,
     GetRecordedOption,
     GetReserveListsOption,
@@ -521,6 +524,15 @@ export const api = {
     },
     async getEncodes(isHalfWidth: boolean): Promise<EncodeInfo> {
         return (await apiClient.get<EncodeInfo>('/encode', { params: { isHalfWidth } })).data;
+    },
+    async getEncodeDetail(id: EncodeId, signal: AbortSignal): Promise<EncodeDetail> {
+        return (await apiClient.get<EncodeDetail>(`/encode/${id}`, { signal })).data;
+    },
+    async getEncodeProfile(id: EncodeId, signal: AbortSignal): Promise<EncodeProfile> {
+        return (await apiClient.get<EncodeProfile>(`/encode/${id}/profile`, { signal })).data;
+    },
+    async getEncodeLogs(id: EncodeId, since: number | undefined, signal: AbortSignal): Promise<EncodeLogs> {
+        return (await apiClient.get<EncodeLogs>(`/encode/${id}/logs`, { params: { since }, signal })).data;
     },
     async cancelEncode(encodeId: EncodeId): Promise<void> {
         await apiClient.delete(`/encode/${encodeId}`, { timeout: 0 });

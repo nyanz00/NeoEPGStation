@@ -23,6 +23,7 @@ import ILoggerModel from '../../ILoggerModel.js';
 import { AmatsukazeEncodeConfig } from '../../IConfigFile.js';
 import IEncodeFileManageModel from './IEncodeFileManageModel.js';
 import IEncodeProcessManageModel from './IEncodeProcessManageModel.js';
+import type { EncodeInspection } from './EncodeInspection.js';
 import { EncodeOption, EncodeProgressInfo, IEncoderModel } from './IEncoderModel.js';
 import IRecordingUtilModel from '../../operator/recording/IRecordingUtilModel.js';
 
@@ -1019,6 +1020,13 @@ class EncoderModel implements IEncoderModel {
     private preserveAmatsukazeOutputOnCancel = false;
     private currentOutputFilePath: string | null = null;
     private progressInfo: EncodeProgressInfo | null = null;
+    private inspection?: EncodeInspection;
+    private readonly returnPending = { stdout: false, stderr: false };
+    private lastConsoleSource?: 'stdout' | 'stderr';
+
+    public setInspection(inspection: EncodeInspection): void {
+        this.inspection = inspection;
+    }
     private amatsukazePushSubscription: AmatsukazePushSubscription | null = null;
     private encodingProgressBuffer: { stdout: string; stderr: string } = {
         stdout: '',
@@ -1126,6 +1134,8 @@ class EncoderModel implements IEncoderModel {
         if (recorded === null) {
             throw new Error('RecordedIsNotFound');
         }
+
+        this.inspection?.setSource(recorded, video);
 
         // 放送局情報を取得する
         const channel = await this.channelDB.findId(recorded.channelId);
@@ -1416,6 +1426,7 @@ class EncoderModel implements IEncoderModel {
          */
         // debug 用
         if (this.childProcess.stderr !== null) {
+            this.childProcess.stderr.setEncoding('utf8');
             this.childProcess.stderr.on('data', data => {
                 this.log.encode.debug(String(data));
                 this.updateEncodingProgressInfo(data, encodeVideoInfo, 'stderr');
@@ -1427,6 +1438,7 @@ class EncoderModel implements IEncoderModel {
 
         // 進捗情報更新用
         if (this.childProcess.stdout !== null) {
+            this.childProcess.stdout.setEncoding('utf8');
             {
                 // エンコードプロセスの標準出力から進捗情報を取り出す
                 this.childProcess.stdout.on('data', data => {
@@ -1738,6 +1750,7 @@ class EncoderModel implements IEncoderModel {
             }
         }
         const errorMessage = status.errorMessage?.trim() || null;
+        if (errorMessage || status.log) this.inspection?.push(errorMessage || status.log!);
         if (status.log === null && status.percent === null && errorMessage === null) {
             return;
         }
@@ -2176,11 +2189,12 @@ class EncoderModel implements IEncoderModel {
         }
 
         const text = this.encodingProgressBuffer[source] + String(data);
-        const lines = text.split(/\r\n|\n|\r/);
-        this.encodingProgressBuffer[source] = lines.pop() || '';
+        const lines = text.split(/(\r\n|\n|\r)/);
+        this.encodingProgressBuffer[source] = (lines.pop() || '').slice(-65536);
 
-        for (const rawLine of lines) {
-            this.processEncodingProgressLine(rawLine, videoInfo);
+        for (let i = 0; i < lines.length; i += 2) {
+            this.processEncodingProgressLine(lines[i], videoInfo, source);
+            this.returnPending[source] = lines[i + 1] === '\r';
         }
     }
 
@@ -2193,10 +2207,14 @@ class EncoderModel implements IEncoderModel {
     private flushEncodingProgressSource(source: 'stdout' | 'stderr', videoInfo: VideoInfo | null): void {
         const tail = this.encodingProgressBuffer[source];
         this.encodingProgressBuffer[source] = '';
-        if (tail.length > 0) this.processEncodingProgressLine(tail, videoInfo);
+        if (tail.length > 0) this.processEncodingProgressLine(tail, videoInfo, source);
     }
 
-    private processEncodingProgressLine(rawLine: string, videoInfo: VideoInfo | null): void {
+    private processEncodingProgressLine(
+        rawLine: string,
+        videoInfo: VideoInfo | null,
+        source: 'stdout' | 'stderr',
+    ): void {
         const line = rawLine.trim();
         if (line.length === 0) return;
         this.lastEncoderMessage = line;
@@ -2206,6 +2224,12 @@ class EncoderModel implements IEncoderModel {
         }
 
         const progress = this.parseEncodingProgressLine(line, videoInfo);
+        this.inspection?.console.write(
+            progress?.log || line,
+            this.lastConsoleSource === source && this.returnPending[source],
+            progress !== null,
+        );
+        this.lastConsoleSource = source;
         if (progress === null) return;
         this.progressInfo = progress;
         this.encodeEvent.emitUpdateEncodeProgress();

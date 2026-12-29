@@ -27,7 +27,7 @@ import {
     Typography,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ChannelItem, EncodeId, EncodeProgramItem } from '../../../api';
+import type { ChannelItem, EncodeId, EncodeProgramItem, EncodeRecoveryItem } from '../../../api';
 import { useCallback, type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { programDialogPaper } from '../components/programDialogStyles';
 import { cancelEncodeBatch } from '../core/media/encodeBulkCancel';
@@ -39,6 +39,7 @@ import { useNotifications } from '../core/notifications/Notifications';
 import { formatProgramDate, formatProgramTime, programDuration } from '../core/program';
 import { useSettings } from '../core/storage/settings';
 import { EncodeRecoverySection } from './EncodeRecoverySection';
+import { EncodeDetailDialog } from './EncodeDetailDialog';
 
 function EncodeBadge({ label, waiting, scheduled, mobile = false }: { label: string; waiting: boolean; scheduled: boolean; mobile?: boolean }): ReactNode {
     return (
@@ -67,6 +68,7 @@ function EncodeCard({
     selected,
     dragged,
     channel,
+    onOpen,
     onSelect,
     onCancel,
     onMoveUp,
@@ -81,6 +83,7 @@ function EncodeCard({
     selected: boolean;
     dragged: boolean;
     channel?: ChannelItem;
+    onOpen: () => void;
     onSelect: () => void;
     onCancel: () => void;
     onMoveUp?: () => void;
@@ -133,8 +136,10 @@ function EncodeCard({
                     rowGap: { xs: 0, sm: 0.75 },
                     p: 1.5,
                     '&:last-child': { pb: 1.5 },
+                    cursor: reordering ? undefined : 'pointer',
+                    '&:hover': { bgcolor: editing || reordering ? undefined : 'action.hover' },
                 }}
-                onClick={editing ? onSelect : undefined}
+                onClick={editing ? onSelect : reordering ? undefined : onOpen}
             >
                 {editing && (
                     <Checkbox
@@ -185,8 +190,16 @@ function EncodeCard({
                     <Box sx={{ gridColumn: editing ? 3 : 2, gridRow: 1, minWidth: 0 }}>
                         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                             <Typography
+                                component={editing || reordering ? 'div' : 'button'}
+                                aria-label={editing || reordering ? undefined : `${item.recorded.name}のエンコード詳細`}
                                 variant="subtitle1"
                                 sx={{
+                                    p: 0,
+                                    border: 0,
+                                    background: 'none',
+                                    textAlign: 'left',
+                                    color: 'inherit',
+                                    cursor: 'inherit',
                                     flex: 1,
                                     minWidth: 0,
                                     fontWeight: 700,
@@ -344,6 +357,7 @@ function createDragImage(): HTMLDivElement {
 
 export function EncodePage(): ReactNode {
     const settings = useSettings();
+    const [detailItem, setDetailItem] = useState<EncodeProgramItem | EncodeRecoveryItem | null>(null);
     const [editing, setEditing] = useState(false);
     const [reordering, setReordering] = useState(false);
     const [orderedWaitItems, setOrderedWaitItems] = useState<EncodeProgramItem[]>([]);
@@ -468,6 +482,7 @@ export function EncodePage(): ReactNode {
                     selected={selected.has(item.id)}
                     dragged={draggedId === item.id}
                     channel={channels.data?.find(channel => channel.id === item.recorded.channelId)}
+                    onOpen={() => setDetailItem(item)}
                     onSelect={() => toggle(item.id)}
                     onCancel={() => setTargets([item.id])}
                     onMoveUp={reordering && waiting && index > 0 ? () => moveWaitingItem(item.id, index - 1) : undefined}
@@ -641,10 +656,11 @@ export function EncodePage(): ReactNode {
                                 {renderItems(encodes.data.scheduledItems, true)}
                             </Box>
                         )}
-                        <EncodeRecoverySection items={recoveryItems} />
+                        <EncodeRecoverySection items={recoveryItems} onOpen={editing || reordering ? undefined : setDetailItem} />
                     </Stack>
                 )}
             </Box>
+            {detailItem !== null && <EncodeDetailDialog key={detailItem.id} item={detailItem} channels={channels.data} onClose={() => setDetailItem(null)} />}
             <Dialog
                 open={cancel.isPending || currentTargets.length > 0}
                 onClose={() => {

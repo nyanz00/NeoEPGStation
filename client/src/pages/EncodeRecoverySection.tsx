@@ -8,7 +8,7 @@ import { api } from '../core/api/queries';
 import { useNotifications } from '../core/notifications/Notifications';
 import { programDialogPaper } from '../components/programDialogStyles';
 
-export function EncodeRecoverySection({ items }: { items: EncodeRecoveryItem[] }): ReactNode {
+export function EncodeRecoverySection({ items, onOpen }: { items: EncodeRecoveryItem[]; onOpen?: (item: EncodeRecoveryItem) => void }): ReactNode {
     const queryClient = useQueryClient();
     const { notify } = useNotifications();
     const [deleteTarget, setDeleteTarget] = useState<EncodeRecoveryItem | null>(null);
@@ -47,9 +47,24 @@ export function EncodeRecoverySection({ items }: { items: EncodeRecoveryItem[] }
                 <Stack spacing={1.25}>
                     {items.map(item => (
                         <Card key={item.id} variant="outlined">
-                            <CardContent sx={{ display: 'flex', gap: 1.5, p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                            <CardContent
+                                onClick={() => onOpen?.(item)}
+                                sx={{
+                                    display: 'flex',
+                                    gap: 1.5,
+                                    p: 1.5,
+                                    '&:last-child': { pb: 1.5 },
+                                    cursor: onOpen ? 'pointer' : undefined,
+                                    '&:hover': { bgcolor: onOpen ? 'action.hover' : undefined },
+                                }}
+                            >
                                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                                    <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                                    <Typography
+                                        component={onOpen ? 'button' : 'div'}
+                                        aria-label={onOpen ? `${item.recorded?.name ?? item.id}のエンコード詳細` : undefined}
+                                        variant="subtitle1"
+                                        sx={{ fontWeight: 700, p: 0, border: 0, background: 'none', textAlign: 'left', color: 'inherit', cursor: 'inherit' }}
+                                    >
                                         {item.recorded?.name ?? '番組情報が見つかりません'}
                                     </Typography>
                                     <Typography variant="body2" color="text.secondary">
@@ -60,7 +75,12 @@ export function EncodeRecoverySection({ items }: { items: EncodeRecoveryItem[] }
                                     <Alert severity={item.canRetry ? 'info' : 'warning'} sx={{ mt: 1 }}>
                                         {item.reason}
                                     </Alert>
-                                    <Stack direction="row" spacing={1} sx={{ mt: 1, justifyContent: 'flex-end' }}>
+                                    <Stack
+                                        direction="row"
+                                        spacing={1}
+                                        onClick={event => event.stopPropagation()}
+                                        sx={{ mt: 1, justifyContent: 'flex-end', width: 'fit-content', ml: 'auto' }}
+                                    >
                                         {item.canRetry && (
                                             <Button startIcon={<ReplayOutlined />} disabled={retry.isPending || remove.isPending} onClick={() => retry.mutate(item.id)}>
                                                 再開

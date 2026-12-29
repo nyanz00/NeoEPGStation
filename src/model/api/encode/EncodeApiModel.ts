@@ -203,7 +203,7 @@ export default class EncodeApiModel implements IEncodeApiModel {
             }
         }
 
-        return await this.encodeManage.push(option);
+        return await this.encodeManage.push({ ...option, isSaveSameDirectory: addOption.parentDir === undefined });
     }
 
     /**

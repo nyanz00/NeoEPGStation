@@ -1,11 +1,15 @@
+import type { EncodeInspection } from './EncodeInspection.js';
 import * as apid from '../../../../api.js';
 
 export interface AddEncodeOption extends apid.AddEncodeProgramOption {
+    isSaveSameDirectory?: boolean;
     /** Internal automatic-encode release time. It is never accepted from the public API. */
     scheduledAt?: number;
 }
 
 export interface EncodeOption extends AddEncodeOption {
+    runPreset?: apid.EncodeProfile;
+    requestedStartAt?: number;
     encodeId: apid.EncodeId;
     /** Internal recovery metadata. It is never accepted from the public API. */
     resumeExistingAmatsukaze?: boolean;
@@ -24,6 +28,7 @@ export interface EncodeProgressInfo {
 export type EncoderModelProvider = () => Promise<IEncoderModel>;
 
 export interface IEncoderModel {
+    setInspection(inspection: EncodeInspection): void;
     setOption(encodeOption: EncodeOption): void;
     setOnFinish(
         callback: (

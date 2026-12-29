@@ -1288,6 +1288,60 @@ export interface ScheduleSearchOption {
 /**
  * エンコード情報
  */
+export interface EncodeDetail {
+    id: EncodeId;
+    status:
+        | 'running'
+        | 'waiting'
+        | 'scheduled'
+        | 'paused'
+        | 'needs_attention'
+        | 'completed'
+        | 'failed'
+        | 'canceled'
+        | 'finishing';
+    mode?: string;
+    encoder?: string;
+    recordedId?: RecordedId;
+    title?: string;
+    channelId?: ChannelId;
+    startAt?: number;
+    endAt?: number;
+    createdAt: number;
+    startedAt?: number;
+    scheduledAt?: number;
+    finishedAt?: number;
+    percent?: number;
+    message?: string;
+    sourceName?: string;
+    sourceType?: string;
+    sourceSize?: number;
+    outputName?: string;
+    parentDir?: string;
+    directory?: string;
+    isSaveSameDirectory?: boolean;
+    removeOriginal?: boolean;
+    updateThumbnail?: boolean;
+}
+
+export interface EncodeProfile {
+    mode?: string;
+    encoder?: string;
+    format?: string;
+    profileName?: string;
+    options?: string;
+    settings?: { label: string; value: string }[];
+    warning?: string;
+}
+
+export interface EncodeLogs {
+    version: number;
+    reset: boolean;
+    truncated: boolean;
+    lines: { id: number; text: string; level: 'info' | 'warning' | 'error' }[];
+    warning?: string;
+}
+
 export interface EncodeInfo {
     runningItems: EncodeProgramItem[]; // エンコード中
     waitItems: EncodeProgramItem[]; // エンコード待ち

@@ -34,6 +34,9 @@ export interface EncodeRecoveryInfoItem {
 }
 
 export default interface IEncodeManageModel {
+    getDetail(id: number): Promise<apid.EncodeDetail | null>;
+    getProfile(id: number): Promise<apid.EncodeProfile | null>;
+    getLogs(id: number, since?: number): Promise<apid.EncodeLogs | null>;
     waitUntilReady(): Promise<void>;
     push(addOption: AddEncodeOption): Promise<apid.EncodeId>;
     pushPersisted(encodeId: apid.EncodeId): Promise<void>;

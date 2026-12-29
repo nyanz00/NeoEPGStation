@@ -2602,6 +2602,122 @@ components:
                     description: ログ
                     type: string
 
+        EncodeDetail:
+            description: エンコードタスクの状態と保存設定
+            type: object
+            required: [id, status, createdAt]
+            properties:
+                id:
+                    $ref: '#/components/schemas/EncodeId'
+                status:
+                    type: string
+                    enum: [running, waiting, scheduled, paused, needs_attention, completed, failed, canceled, finishing]
+                mode:
+                    type: string
+                encoder:
+                    type: string
+                recordedId:
+                    $ref: '#/components/schemas/RecordedId'
+                title:
+                    type: string
+                channelId:
+                    $ref: '#/components/schemas/ChannelId'
+                startAt:
+                    $ref: '#/components/schemas/UnixtimeMS'
+                endAt:
+                    $ref: '#/components/schemas/UnixtimeMS'
+                createdAt:
+                    $ref: '#/components/schemas/UnixtimeMS'
+                startedAt:
+                    $ref: '#/components/schemas/UnixtimeMS'
+                scheduledAt:
+                    $ref: '#/components/schemas/UnixtimeMS'
+                finishedAt:
+                    $ref: '#/components/schemas/UnixtimeMS'
+                percent:
+                    type: number
+                message:
+                    type: string
+                sourceName:
+                    type: string
+                sourceType:
+                    type: string
+                sourceSize:
+                    description: 元ファイルのサイズ (bytes)
+                    type: integer
+                outputName:
+                    type: string
+                parentDir:
+                    type: string
+                directory:
+                    type: string
+                isSaveSameDirectory:
+                    description: 元ファイルと同じ場所に保存する設定。設定が不明な場合は省略
+                    type: boolean
+                removeOriginal:
+                    type: boolean
+                updateThumbnail:
+                    type: boolean
+
+        EncodeProfile:
+            description: エンコードプリセットとエンコーダーの設定
+            type: object
+            properties:
+                mode:
+                    type: string
+                encoder:
+                    type: string
+                format:
+                    type: string
+                profileName:
+                    type: string
+                options:
+                    type: string
+                settings:
+                    type: array
+                    items:
+                        type: object
+                        required: [label, value]
+                        properties:
+                            label:
+                                type: string
+                            value:
+                                type: string
+                warning:
+                    type: string
+
+        EncodeLogs:
+            description: エンコードログの全体または前回の取得以降の差分
+            type: object
+            required: [version, reset, truncated, lines]
+            properties:
+                version:
+                    description: 次回の差分取得時に since に指定する値
+                    type: integer
+                    minimum: 0
+                reset:
+                    description: true の場合は既存の表示をすべて置き換える
+                    type: boolean
+                truncated:
+                    description: 保持上限により古い行が省略されている
+                    type: boolean
+                lines:
+                    description: 差分取得時は同じ id の行を置き換え、新しい行を追加する
+                    type: array
+                    items:
+                        type: object
+                        required: [id, text, level]
+                        properties:
+                            id:
+                                type: integer
+                            text:
+                                type: string
+                            level:
+                                type: string
+                                enum: [info, warning, error]
+                warning:
+                    type: string
+
         EncodeInfo:
             description: エンコード情報
             type: object

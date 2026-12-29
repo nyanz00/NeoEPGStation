@@ -25,6 +25,8 @@ import { AddEncodeOption, EncodeOption, EncoderModelProvider, IEncoderModel } fr
 import { isEncodeSuspended, getNextEncodeResumeTime } from '../../../util/EncodeSuspendTime.js';
 import { persistEncodeRequest } from '../../encode/EncodeTaskIntake.js';
 import { recordedUseClient } from '../../RecordedUseClient.js';
+import { describePreset, EncodeInspection } from './EncodeInspection.js';
+import { publicText } from './EncodeConsole.js';
 
 interface ScheduledEncodeItem {
     option: EncodeOption;
@@ -66,6 +68,7 @@ class EncodeManageModel implements IEncodeManageModel {
     private readonly restorePromise: Promise<void>;
     private readonly activeUses = new Map<apid.EncodeId, { release(): Promise<void>; encoder: IEncoderModel }>();
     private importingPending = false;
+    private readonly inspections = new Map<number, EncodeInspection>();
 
     private listener: events.EventEmitter = new events.EventEmitter();
 
@@ -167,6 +170,7 @@ class EncodeManageModel implements IEncodeManageModel {
                 : null;
         let encoder: IEncoderModel | null = null;
         if (scheduledAt === null) {
+            option.requestedStartAt = option.scheduledAt;
             delete option.scheduledAt;
             // ロック中に provider の生成処理を待たないよう、encoder は先に準備する
             encoder = await this.encoderModelProvider();
@@ -321,6 +325,7 @@ class EncodeManageModel implements IEncodeManageModel {
                 const scheduledAt = item.scheduledAt;
                 try {
                     const encoder = await this.encoderModelProvider();
+                    item.option.requestedStartAt = scheduledAt;
                     delete item.option.scheduledAt;
                     encoder.setOption(item.option);
                     await this.saveTask(item.option, 'waiting', this.waitQueue.length, 0);
@@ -426,7 +431,7 @@ class EncodeManageModel implements IEncodeManageModel {
                         previous?.encoder.releaseOutputReservation();
                         this.activeUses.set(encodeOption.encodeId, { ...use, encoder });
                     }
-                    await this.persistQueueStart(encodeOption, this.waitQueue.slice(1));
+                    await this.persistQueueStart(encodeOption, this.waitQueue.slice(1), encoder);
                 } catch (err: any) {
                     // DB が復旧するまでメモリ上では待機中のまま維持する。実行中へ移してから
                     // 保存に失敗すると、再起動後の状態と実プロセスが食い違うためである。
@@ -455,6 +460,11 @@ class EncodeManageModel implements IEncodeManageModel {
                     await encoder.start();
                 } catch (err: any) {
                     this.log.encode.error(`create encode process error: ${encoder.getEncodeId()}`);
+                    const inspection = this.inspections.get(encodeOption.encodeId);
+                    if (inspection) {
+                        inspection.startFailed = true;
+                        inspection.detail.message = 'エンコードを開始できませんでした。';
+                    }
                     this.log.encode.error(err);
                     this.encodeEvent.emitErrorEncode({
                         recordedId: encodeOption.recordedId,
@@ -486,9 +496,16 @@ class EncodeManageModel implements IEncodeManageModel {
         }
     }
 
-    private async persistQueueStart(option: EncodeOption, remainingWaitQueue: IEncoderModel[]): Promise<void> {
+    private async persistQueueStart(
+        option: EncodeOption,
+        remainingWaitQueue: IEncoderModel[],
+        encoder: IEncoderModel,
+    ): Promise<void> {
         const connection = await this.dbOperator.getConnection();
-        await connection.transaction(async manager => {
+        const config = this.configure.getConfig();
+        if (!option.resumeExistingAmatsukaze || !option.runPreset)
+            option.runPreset = describePreset(config, option.mode);
+        const inspection = await connection.transaction(async manager => {
             const repository = manager.getRepository(EncodeTask);
             const current = await repository.findOne({ where: { encodeId: option.encodeId } });
             const now = Date.now();
@@ -520,7 +537,16 @@ class EncodeManageModel implements IEncodeManageModel {
                     updatedAt: now,
                 });
             }
+            return new EncodeInspection(
+                config,
+                option.encodeId,
+                option,
+                Number(current?.createdAt ?? now),
+                option.recoveryStartedAt ?? now,
+            );
         });
+        this.inspections.set(option.encodeId, inspection);
+        encoder.setInspection(inspection);
     }
 
     private retrySaveOutputFilePath(encodeId: apid.EncodeId, encoder: IEncoderModel): void {
@@ -549,9 +575,37 @@ class EncodeManageModel implements IEncodeManageModel {
         encoderMessage?: string,
         sourceStopped = false,
     ): void {
-        const promise = Promise.resolve().then(() =>
-            this.processFinish(isError, outputFilePath, encodeOption, isCanceled, encoderMessage, sourceStopped),
-        );
+        const id = encodeOption.encodeId;
+        const inspection = this.inspections.get(id);
+        if (inspection) {
+            const detail = inspection.detail;
+            inspection.finalTaskId = encodeOption.amatsukazeTaskId;
+            detail.status = 'finishing';
+            if (outputFilePath) detail.outputName = path.basename(outputFilePath);
+            if (isError && !isCanceled && encoderMessage) detail.message = publicText(encoderMessage);
+        }
+        const promise = Promise.resolve().then(async () => {
+            try {
+                await this.processFinish(
+                    isError,
+                    outputFilePath,
+                    encodeOption,
+                    isCanceled,
+                    encoderMessage,
+                    sourceStopped,
+                );
+                if (!this.recoveryQueue.has(id)) {
+                    this.finishInspection(
+                        id,
+                        inspection?.startFailed ? 'failed' : isCanceled ? 'canceled' : isError ? 'failed' : 'completed',
+                    );
+                }
+            } catch (error) {
+                if (inspection) inspection.detail.message = 'エンコードの終了処理に失敗しました。';
+                this.finishInspection(id, 'failed');
+                throw error;
+            }
+        });
         this.finishingEncodes.set(encodeOption.encodeId, { option: encodeOption, promise });
         void promise
             .catch(err => {
@@ -619,6 +673,10 @@ class EncodeManageModel implements IEncodeManageModel {
                 ) {
                     // queue に削除予定の videofile が存在するので、削除しないように false にする
                     encodeOption.removeOriginal = false;
+                    const inspection = this.inspections.get(encodeOption.encodeId);
+                    if (inspection)
+                        inspection.detail.message =
+                            '同じ元ファイルを使う別のタスクがあるため、元ファイルを保持しました。';
                 }
 
                 await this.encodeEvent.emitFinishEncode({
@@ -796,6 +854,7 @@ class EncodeManageModel implements IEncodeManageModel {
                     throw new Error('AmatsukazeRecoveryNotReady');
                 await this.deleteTask(encodeId);
                 this.recoveryQueue.delete(encodeId);
+                this.finishInspection(encodeId, 'canceled');
                 this.encodeEvent.emitCancelEncode(encodeId);
                 return;
             }
@@ -815,6 +874,7 @@ class EncodeManageModel implements IEncodeManageModel {
                 });
                 const nextScheduledQueue = this.scheduledQueue.filter(item => item.option.encodeId !== encodeId);
                 await this.persistQueueCancellation(encodeId, nextWaitQueue, nextScheduledQueue);
+                this.finishInspection(encodeId, 'canceled');
                 this.waitQueue = nextWaitQueue;
                 this.scheduledQueue = nextScheduledQueue;
                 this.refreshScheduledTimer();
@@ -900,6 +960,7 @@ class EncodeManageModel implements IEncodeManageModel {
                 this.scheduledQueue = nextScheduledQueue;
                 this.refreshScheduledTimer();
             } else {
+                option.requestedStartAt = option.scheduledAt ?? option.requestedStartAt;
                 delete option.scheduledAt;
                 if (Number(recoveryItem.task.startedAt) > 0) {
                     option.recoveryStartedAt = Number(recoveryItem.task.startedAt);
@@ -1228,6 +1289,100 @@ class EncodeManageModel implements IEncodeManageModel {
         }
     }
 
+    private finishInspection(id: number, status: 'completed' | 'failed' | 'canceled'): void {
+        const inspection = this.inspections.get(id);
+        if (!inspection) return;
+        inspection.detail.status = status;
+        inspection.detail.finishedAt = Date.now();
+        if (status === 'completed') inspection.detail.percent = 1;
+        setTimeout(() => {
+            if (this.inspections.get(id) === inspection) this.inspections.delete(id);
+        }, 300000).unref();
+    }
+
+    private async inspect(id: number): Promise<EncodeInspection | null> {
+        await this.restorePromise;
+        const existing = this.inspections.get(id);
+        if (existing) return existing;
+        const recovery = this.recoveryQueue.get(id);
+        const option =
+            recovery?.option ??
+            this.waitQueue.find(item => item.getEncodeId() === id)?.getEncodeOption() ??
+            this.scheduledQueue.find(item => item.option.encodeId === id)?.option;
+        if (!option && !recovery) return null;
+        const task =
+            recovery?.task ??
+            (await (
+                await this.dbOperator.getConnection()
+            )
+                .getRepository(EncodeTask)
+                .findOne({ where: { encodeId: id } }));
+        if (!task) return this.inspections.get(id) ?? null;
+        const inspection = new EncodeInspection(
+            this.configure.getConfig(),
+            id,
+            option ?? null,
+            Number(task.createdAt),
+            Number(task.startedAt),
+        );
+        if (option) {
+            const [recorded, video] = await Promise.all([
+                this.recordedDB.findId(option.recordedId),
+                this.videoFileDB.findId(option.sourceVideoFileId),
+            ]);
+            inspection.setSource(recorded, video);
+        }
+        if (task.outputFilePath) inspection.detail.outputName = path.win32.basename(task.outputFilePath);
+        // タスクが問い合わせ中に開始・取消された場合、古い待機情報で上書きしない。
+        const current = this.inspections.get(id);
+        if (current) return current;
+        if (
+            !this.recoveryQueue.has(id) &&
+            !this.waitQueue.some(item => item.getEncodeId() === id) &&
+            !this.scheduledQueue.some(item => item.option.encodeId === id)
+        )
+            return null;
+        this.inspections.set(id, inspection);
+        return inspection;
+    }
+
+    public async getDetail(id: number): Promise<apid.EncodeDetail | null> {
+        const inspection = await this.inspect(id);
+        if (!inspection) return null;
+        const detail = inspection.detail;
+        if (detail.finishedAt) return { ...detail };
+        const recovery = this.recoveryQueue.get(id);
+        if (recovery)
+            return {
+                ...detail,
+                status: recovery.task.status === 'paused' ? 'paused' : 'needs_attention',
+                message: recovery.reason,
+            };
+        const running = this.getRunnginQueueItem(id);
+        if (running) {
+            const output = running.getOutputFilePath();
+            if (output) detail.outputName = path.basename(output);
+            detail.percent = running.getProgressInfo()?.percent;
+            detail.status = this.finishingEncodes.has(id) ? 'finishing' : 'running';
+        } else if (!this.finishingEncodes.has(id)) {
+            detail.status = this.scheduledQueue.some(item => item.option.encodeId === id) ? 'scheduled' : 'waiting';
+        }
+        return { ...detail };
+    }
+
+    public async getProfile(id: number): Promise<apid.EncodeProfile | null> {
+        return (await this.inspect(id))?.getProfile() ?? null;
+    }
+
+    public async getLogs(id: number, since?: number): Promise<apid.EncodeLogs | null> {
+        const inspection = await this.inspect(id);
+        if (!inspection) return null;
+        return inspection.getLogs(
+            this.getRunnginQueueItem(id)?.getEncodeOption()?.amatsukazeTaskId ?? inspection.finalTaskId,
+            since,
+        );
+    }
+
     /**
      * queue に積まれているエンコード情報を返す
      * @return EncodeQueueInfo
@@ -1524,6 +1679,7 @@ class EncodeManageModel implements IEncodeManageModel {
                 }
 
                 for (const option of overdueScheduledOptions) {
+                    option.requestedStartAt = option.scheduledAt;
                     delete option.scheduledAt;
                     const encoder = await this.encoderModelProvider();
                     encoder.setOption(option);
