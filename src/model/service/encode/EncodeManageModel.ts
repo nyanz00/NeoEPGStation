@@ -579,7 +579,6 @@ class EncodeManageModel implements IEncodeManageModel {
         const inspection = this.inspections.get(id);
         if (inspection) {
             const detail = inspection.detail;
-            inspection.finalTaskId = encodeOption.amatsukazeTaskId;
             detail.status = 'finishing';
             if (outputFilePath) detail.outputName = path.basename(outputFilePath);
             if (isError && !isCanceled && encoderMessage) detail.message = publicText(encoderMessage);
@@ -1295,6 +1294,7 @@ class EncodeManageModel implements IEncodeManageModel {
         inspection.detail.status = status;
         inspection.detail.finishedAt = Date.now();
         if (status === 'completed') inspection.detail.percent = 1;
+        this.encodeEvent.emitUpdateEncodeProgress();
         setTimeout(() => {
             if (this.inspections.get(id) === inspection) this.inspections.delete(id);
         }, 300000).unref();
@@ -1377,10 +1377,7 @@ class EncodeManageModel implements IEncodeManageModel {
     public async getLogs(id: number, since?: number): Promise<apid.EncodeLogs | null> {
         const inspection = await this.inspect(id);
         if (!inspection) return null;
-        return inspection.getLogs(
-            this.getRunnginQueueItem(id)?.getEncodeOption()?.amatsukazeTaskId ?? inspection.finalTaskId,
-            since,
-        );
+        return inspection.getLogs(since);
     }
 
     /**
@@ -1404,6 +1401,7 @@ class EncodeManageModel implements IEncodeManageModel {
             }
 
             const result: EncodeInfoItem = {
+                logVersion: this.inspections.get(option.encodeId)?.console.cursor,
                 id: option.encodeId,
                 mode: option.mode,
                 recordedId: option.recordedId,

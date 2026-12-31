@@ -660,7 +660,7 @@ export function EncodePage(): ReactNode {
                     </Stack>
                 )}
             </Box>
-            {detailItem !== null && <EncodeDetailDialog key={detailItem.id} item={detailItem} channels={channels.data} onClose={() => setDetailItem(null)} />}
+            {detailItem !== null && <EncodeDetailDialog key={detailItem.id} item={detailItem} queue={encodes.data} channels={channels.data} onClose={() => setDetailItem(null)} />}
             <Dialog
                 open={cancel.isPending || currentTargets.length > 0}
                 onClose={() => {

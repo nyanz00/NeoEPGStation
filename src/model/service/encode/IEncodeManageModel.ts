@@ -20,6 +20,7 @@ export interface EncodeInfoItem {
     mode: string;
     recordedId: apid.RecordedId;
     percent?: number;
+    logVersion?: number;
     log?: string;
     scheduledAt?: number;
 }

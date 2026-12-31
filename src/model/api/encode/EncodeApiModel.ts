@@ -89,6 +89,7 @@ export default class EncodeApiModel implements IEncodeApiModel {
             }
 
             const info: apid.EncodeProgramItem = {
+                logVersion: i.logVersion,
                 id: i.id,
                 mode: i.mode,
                 recorded: this.recordedItemUtil.convertRecordedToRecordedItem(recordedItem, isHalfWidth, {}),

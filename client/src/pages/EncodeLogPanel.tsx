@@ -1,7 +1,7 @@
 import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { EncodeId, EncodeLogs } from '../../../api';
 import { api } from '../core/api/queries';
 
@@ -13,8 +13,9 @@ function mergeLogs(previous: EncodeLogs | undefined, update: EncodeLogs): Encode
     return { ...update, lines: [...lines.values()].slice(-1000) };
 }
 
-export function EncodeLogPanel({ id, finished }: { id: EncodeId; finished: boolean }): ReactNode {
+export function EncodeLogPanel({ id, finished, version }: { id: EncodeId; finished: boolean; version?: number }): ReactNode {
     const queryClient = useQueryClient();
+    const retryHistory = useRef(false);
     const queryKey = ['encodeLogs', id, finished];
     const logs = useQuery({
         queryKey,
@@ -22,12 +23,21 @@ export function EncodeLogPanel({ id, finished }: { id: EncodeId; finished: boole
         initialData: () => (finished ? queryClient.getQueryData<EncodeLogs>(['encodeLogs', id, false]) : undefined),
         queryFn: async ({ signal }) => {
             const previous = queryClient.getQueryData<EncodeLogs>(queryKey);
-            const update = await api.getEncodeLogs(id, previous?.version, signal);
+            const since = retryHistory.current ? undefined : previous?.version;
+            retryHistory.current = false;
+            const update = await api.getEncodeLogs(id, since, signal);
             return mergeLogs(previous, update);
         },
-        refetchInterval: snapshot => (finished || snapshot.state.error ? false : 1000),
+        refetchOnMount: 'always',
         gcTime: 0,
     });
+    // If another notification arrives during a request, catch up after it settles.
+    const { data, isFetching, isError, refetch } = logs;
+    useEffect(() => {
+        if (!finished && !isFetching && !isError && data && version !== undefined && version > data.version) {
+            void refetch();
+        }
+    }, [finished, isFetching, isError, data, version, refetch]);
     const container = useRef<HTMLDivElement>(null);
     const [follow, setFollow] = useState(true);
     const [copyMessage, setCopyMessage] = useState('');
@@ -83,7 +93,13 @@ export function EncodeLogPanel({ id, finished }: { id: EncodeId; finished: boole
                 <Alert
                     severity="warning"
                     action={
-                        <Button color="inherit" onClick={() => void logs.refetch()}>
+                        <Button
+                            color="inherit"
+                            onClick={() => {
+                                retryHistory.current = true;
+                                void refetch();
+                            }}
+                        >
                             再試行
                         </Button>
                     }

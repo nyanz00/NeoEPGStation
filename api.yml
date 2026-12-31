@@ -2601,6 +2601,10 @@ components:
                 log:
                     description: ログ
                     type: string
+                logVersion:
+                    description: 受信済みのエンコードログの更新番号
+                    type: integer
+                    format: int64
 
         EncodeDetail:
             description: エンコードタスクの状態と保存設定

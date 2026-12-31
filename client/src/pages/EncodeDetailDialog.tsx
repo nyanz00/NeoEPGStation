@@ -18,10 +18,10 @@ import {
     Tabs,
     Typography,
 } from '@mui/material';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState, useEffect, type ReactNode } from 'react';
 import { createPath, Link, useLocation } from 'react-router-dom';
-import type { ChannelItem, EncodeDetail, EncodeProgramItem, EncodeRecoveryItem } from '../../../api';
+import type { ChannelItem, EncodeDetail, EncodeInfo, EncodeProgramItem, EncodeRecoveryItem } from '../../../api';
 import { programDialogClose, programDialogPaper } from '../components/programDialogStyles';
 import { TruncatedNameChip } from '../components/TruncatedNameChip';
 import { api } from '../core/api/queries';
@@ -229,20 +229,30 @@ function Profile({ detail }: { detail: EncodeDetail }): ReactNode {
 
 interface Props {
     item: EncodeProgramItem | EncodeRecoveryItem;
+    queue?: EncodeInfo;
     channels?: ChannelItem[];
     onClose: () => void;
 }
 
-export function EncodeDetailDialog({ item, channels, onClose }: Props): ReactNode {
+export function EncodeDetailDialog({ item, queue, channels, onClose }: Props): ReactNode {
     const location = useLocation();
     const [tab, setTab] = useState(0);
+    const matches = (entry: { id: number }) => entry.id === item.id;
+    const running = queue?.runningItems.find(matches);
+    const state = running
+        ? 'running'
+        : queue?.waitItems.some(matches)
+          ? 'waiting'
+          : queue?.scheduledItems.some(matches)
+            ? 'scheduled'
+            : (queue?.recoveryItems?.find(matches)?.status ?? 'removed');
     const query = useQuery({
-        queryKey: ['encodeDetail', item.id],
+        queryKey: ['encodeDetail', item.id, state],
         queryFn: ({ signal }) => api.getEncodeDetail(item.id, signal),
-        refetchInterval: snapshot => (snapshot.state.error || (snapshot.state.data && isFinished(snapshot.state.data.status)) ? false : 2000),
+        placeholderData: keepPreviousData,
         gcTime: 0,
     });
-    const detail = query.data;
+    const detail = query.data && running && !isFinished(query.data.status) ? { ...query.data, percent: running.percent } : query.data;
     const title = item.recorded?.name ?? detail?.title ?? `エンコード #${item.id}`;
     const recordedId = item.recorded?.id ?? detail?.recordedId;
     return (
@@ -309,7 +319,7 @@ export function EncodeDetailDialog({ item, channels, onClose }: Props): ReactNod
                 {query.isPending && <CircularProgress size={26} />}
                 {detail && tab === 0 && <BasicInfo detail={detail} channel={channels?.find(c => c.id === (detail.channelId ?? item.recorded?.channelId))} />}
                 {detail && tab === 1 && <Profile detail={detail} />}
-                {detail && tab === 2 && <EncodeLogPanel id={item.id} finished={isFinished(detail.status)} />}
+                {detail && tab === 2 && <EncodeLogPanel id={item.id} finished={isFinished(detail.status)} version={running?.logVersion} />}
             </DialogContent>
             <DialogActions>
                 {recordedId !== undefined && (

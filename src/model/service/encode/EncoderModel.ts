@@ -35,6 +35,7 @@ interface AmatsukazeOutputCandidate {
 }
 
 interface AmatsukazePushStatus {
+    verifiedTaskId?: number;
     isConnected: boolean;
     isMatched: boolean;
     consoleId: number | null;
@@ -483,6 +484,7 @@ class AmatsukazePushSubscription {
     public getStatus(): AmatsukazePushStatus {
         return {
             ...this.status,
+            verifiedTaskId: this.hasVerifiedTaskIdentity ? (this.taskId ?? undefined) : undefined,
         };
     }
 
@@ -1202,6 +1204,8 @@ class EncoderModel implements IEncoderModel {
             }
         }
         this.currentOutputFilePath = outputFilePath;
+        // Notify once the detail view can read both the source and destination.
+        this.encodeEvent.emitUpdateEncodeProgress();
 
         // DIR
         let dir: string = '';
@@ -1739,6 +1743,7 @@ class EncoderModel implements IEncoderModel {
     }
 
     private updateAmatsukazePushProgress(status: AmatsukazePushStatus): void {
+        const historyChanged = this.inspection?.setPushTask(status.verifiedTaskId);
         if (
             status.consoleId !== null &&
             this.encodeOption !== null &&
@@ -1752,6 +1757,7 @@ class EncoderModel implements IEncoderModel {
         const errorMessage = status.errorMessage?.trim() || null;
         if (errorMessage || status.log) this.inspection?.push(errorMessage || status.log!);
         if (status.log === null && status.percent === null && errorMessage === null) {
+            if (historyChanged) this.encodeEvent.emitUpdateEncodeProgress();
             return;
         }
         if (errorMessage !== null) {
@@ -2230,8 +2236,8 @@ class EncoderModel implements IEncoderModel {
             progress !== null,
         );
         this.lastConsoleSource = source;
-        if (progress === null) return;
-        this.progressInfo = progress;
+        if (progress !== null) this.progressInfo = progress;
+        else if (!this.inspection) return;
         this.encodeEvent.emitUpdateEncodeProgress();
     }
 

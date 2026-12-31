@@ -26,6 +26,29 @@ export class EncodeConsole {
     private resetAt = this.version;
     private truncated = false;
 
+    public get cursor(): number {
+        return this.version;
+    }
+
+    public requestHistory(): void {
+        this.version++;
+    }
+
+    // The TCP stream keeps running while the initial snapshot is in flight.
+    public backfill(snapshot: string[], requestedAt: number): void {
+        if (!snapshot.length) return;
+        const pending = this.lines.filter(line => line.version > requestedAt);
+        this.clear();
+        for (const text of snapshot) this.write(text);
+        let overlap = Math.min(pending.length, this.lines.length);
+        while (overlap > 0) {
+            const offset = this.lines.length - overlap;
+            if (pending.slice(0, overlap).every((line, i) => line.text === this.lines[offset + i].text)) break;
+            overlap--;
+        }
+        for (const line of pending.slice(overlap)) this.write(line.text, false, line.progress);
+    }
+
     public clear(): void {
         this.lines = [];
         this.bytes = 0;

@@ -72,32 +72,72 @@ function makeTask() {
     return task;
 }
 
-test('Amatsukaze uses task identity, shares simultaneous requests and applies console deltas', async () => {
+test('Amatsukaze reads one snapshot, then only push deltas until the task is verified again', async () => {
     const task = makeTask();
     const requests = [];
     task.request = async route => {
         requests.push(route);
-        return route.includes('changes')
-            ? { fromVersion: 3, toVersion: 4, changes: [{ type: 'Replace', line: '20%' }] }
-            : { Task: { TaskId: 19, FileName: 'test.ts' }, Lines: ['start', '10%'], Version: 3 };
+        return { Task: { TaskId: 19, FileName: 'test.ts' }, Lines: ['start', '10%'], Version: 3 };
     };
-    const [first] = await Promise.all([task.getLogs(19), task.getLogs(19)]);
-    task.nextSync = 0;
-    const delta = await task.getLogs(19, first.version);
-    assert.deepEqual(requests, ['console/19', 'console/19/changes?since=3']);
+    task.setPushTask(19);
+    const [first] = await Promise.all([task.getLogs(), task.getLogs()]);
+    assert.equal(task.setPushTask(19), false);
+    task.push('20%');
+    const delta = await task.getLogs(first.version);
     assert.deepEqual(delta.lines, [{ id: first.lines[1].id, text: '20%', level: 'info' }]);
-    task.nextSync = 0;
+    assert.equal((await task.getLogs()).lines.at(-1).text, '20%');
+    assert.deepEqual(requests, ['console/19']);
+    task.setPushTask(undefined);
+    await task.getLogs(delta.version);
+    assert.equal(requests.length, 1);
+    task.setPushTask(19);
+    assert.ok(task.console.cursor > delta.version);
     task.request = async () => ({
-        fullSyncRequired: true,
         task: { taskId: 19, fileName: 'wrong.ts' },
         lines: ['foreign'],
         version: 4,
     });
-    const fallback = await task.getLogs(19);
+    const fallback = await task.getLogs(delta.version);
     assert.ok(fallback.warning);
     assert.doesNotMatch(JSON.stringify(fallback), /foreign/);
     task.push('error: stopped');
-    assert.equal((await task.getLogs(19)).lines.at(-1).level, 'error');
+    let retries = 0;
+    task.request = async () => {
+        retries++;
+        return { task: { taskId: 19, fileName: 'test.ts' }, lines: ['recovered'] };
+    };
+    assert.equal((await task.getLogs(fallback.version)).lines.at(-1).level, 'error');
+    assert.equal(retries, 0);
+    assert.equal((await task.getLogs()).warning, undefined);
+    assert.equal(retries, 1);
+});
+
+test('a late history response preserves concurrent pushes and ignores obsolete connections', async () => {
+    const task = makeTask();
+    let resolve;
+    task.request = () =>
+        new Promise(done => {
+            resolve = done;
+        });
+    task.setPushTask(19);
+    const initial = task.getLogs();
+    task.push('middle');
+    task.push('end');
+    resolve({ task: { taskId: 19, fileName: 'test.ts' }, lines: ['start', 'middle'] });
+    assert.deepEqual(
+        (await initial).lines.map(line => line.text),
+        ['start', 'middle', 'end'],
+    );
+    task.setPushTask(undefined);
+    task.setPushTask(19);
+    const reconnect = task.getLogs();
+    task.setPushTask(20);
+    task.request = async () => ({ task: { taskId: 20, fileName: 'test.ts' }, lines: ['new connection'] });
+    resolve({ task: { taskId: 19, fileName: 'test.ts' }, lines: ['stale'] });
+    assert.deepEqual(
+        (await reconnect).lines.map(line => line.text),
+        ['new connection'],
+    );
 });
 
 test('Amatsukaze profile errors can be retried and only selected fields are published', async () => {

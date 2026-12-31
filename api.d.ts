@@ -1368,6 +1368,7 @@ export interface EncodeProgramItem {
     mode: string;
     recorded: RecordedItem;
     percent?: number;
+    logVersion?: number;
     log?: string;
     scheduledAt?: UnixtimeMS;
     scheduledAtLabel?: string;

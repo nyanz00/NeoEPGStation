@@ -83,16 +83,11 @@ function profileSettings(profile: unknown): EncodeProfile['settings'] {
 
 export class EncodeInspection {
     public startFailed = false;
-    public finalTaskId?: number;
     public readonly console = new EncodeConsole();
     public readonly detail: EncodeDetail;
     private readonly base?: string;
     private readonly preset: EncodeProfile;
-    private externalVersion?: number;
-    private externalTask?: number;
-    private finishedSync = false;
-    private syncing?: Promise<void>;
-    private nextSync = 0;
+    private history?: { task: number; request?: Promise<void> };
     private warning?: string;
     private lastPush?: string;
     private profileRequest?: Promise<EncodeProfile>;
@@ -169,74 +164,52 @@ export class EncodeInspection {
         return this.profileRequest;
     }
 
+    public setPushTask(task: number | undefined): boolean {
+        if (task === this.history?.task) return false;
+        // A reconnect must verify the source and task again, even if the ID is reused.
+        this.history = task === undefined ? undefined : { task };
+        this.warning = undefined;
+        this.console.requestHistory();
+        return true;
+    }
+
     public push(text: string): void {
         if (this.lastPush === text) return;
         this.lastPush = text.slice(0, 8192);
-        if (this.externalVersion !== undefined && (this.syncing || Date.now() < this.nextSync + 1500)) return;
-        this.externalVersion = undefined;
         this.console.write(text);
     }
 
-    private async sync(task: number): Promise<void> {
-        const route = 'console/' + task;
-        if (this.externalTask === task && this.externalVersion !== undefined) {
-            const changes = await this.request(route + '/changes?since=' + this.externalVersion);
-            const to = field(changes, 'ToVersion');
-            if (
-                !field(changes, 'FullSyncRequired') &&
-                field(changes, 'FromVersion') === this.externalVersion &&
-                Number.isSafeInteger(to) &&
-                to >= this.externalVersion
-            ) {
-                for (const item of field(changes, 'Changes')) {
-                    const type = String(field(item, 'Type')).toLowerCase();
-                    if (type === 'clear' || type === '2') this.console.clear();
-                    else this.console.write(String(field(item, 'Line') ?? ''), type === 'replace' || type === '1');
-                }
-                this.externalVersion = to;
-                return;
-            }
-        }
-        const view = await this.request(route);
+    private async loadHistory(history: { task: number }): Promise<void> {
+        const cursor = this.console.cursor;
+        const view = await this.request('console/' + history.task);
+        if (this.history !== history) return;
         const info = field(view, 'Task');
         const lines = field(view, 'Lines');
-        const file = field(info, 'FileName');
         if (
-            field(info, 'TaskId') !== task ||
+            field(info, 'TaskId') !== history.task ||
             !this.detail.sourceName ||
-            file !== this.detail.sourceName ||
+            field(info, 'FileName') !== this.detail.sourceName ||
             !Array.isArray(lines) ||
-            !lines.every(line => typeof line === 'string') ||
-            !Number.isSafeInteger(field(view, 'Version'))
+            !lines.every(line => typeof line === 'string')
         )
             throw new Error('UnexpectedConsole');
-        if (lines.length === 0) return;
-        this.console.clear();
-        for (const line of lines) this.console.write(line);
-        this.externalTask = task;
-        this.externalVersion = field(view, 'Version');
+        this.console.backfill(lines, cursor);
     }
 
-    public async getLogs(task: number | undefined, since?: number): Promise<EncodeLogs> {
-        if (this.base && task !== undefined && Number.isSafeInteger(task) && !this.finishedSync) {
-            if (!this.syncing && (Date.now() >= this.nextSync || (this.detail.finishedAt && !this.warning))) {
-                const final = !!this.detail.finishedAt;
-                this.syncing = this.sync(task)
-                    .then(() => {
-                        this.warning = undefined;
-                        this.finishedSync = final;
-                    })
-                    .catch(() => {
-                        this.externalVersion = undefined;
+    public async getLogs(since?: number): Promise<EncodeLogs> {
+        const history = this.history;
+        if (this.base && history && Number.isSafeInteger(history.task)) {
+            // A fresh request (open/retry) can retry failed history. Normal deltas only read memory.
+            if (!history.request || (this.warning && since === undefined)) {
+                this.warning = undefined;
+                history.request = this.loadHistory(history).catch(() => {
+                    if (this.history === history) {
                         this.warning = 'Amatsukaze の履歴を取得できないため、受信済みのログを表示しています。';
-                        if (this.lastPush && this.externalTask !== undefined) this.console.write(this.lastPush);
-                    })
-                    .finally(() => {
-                        this.nextSync = Date.now() + (this.warning ? 10000 : 700);
-                        this.syncing = undefined;
-                    });
+                    }
+                });
             }
-            await this.syncing;
+            await history.request;
+            if (this.history !== history && this.history) return this.getLogs(since);
         }
         return { ...this.console.read(since), warning: this.warning };
     }
