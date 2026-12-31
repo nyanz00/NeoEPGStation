@@ -1287,7 +1287,7 @@ class EncoderModel implements IEncoderModel {
                     percent: 0,
                     log: 'Amatsukazeの完成済み出力を確認中',
                 };
-                this.encodeEvent.emitUpdateEncodeProgress();
+                this.encodeEvent.emitUpdateEncodeProgress(this.encodeOption?.encodeId);
                 void this.waitForAmatsukazeOutput(
                     { ...amatsukazeConfig, waitForOutput: true, pendingTimeoutSec: 0 },
                     outputFilePath,
@@ -1312,7 +1312,7 @@ class EncoderModel implements IEncoderModel {
                 percent: 0,
                 log: 'Amatsukazeの既存タスクを確認中',
             };
-            this.encodeEvent.emitUpdateEncodeProgress();
+            this.encodeEvent.emitUpdateEncodeProgress(this.encodeOption?.encodeId);
             void this.recoverAmatsukazeTask(
                 amatsukazeConfig,
                 amatsukazeServerInputFilePath,
@@ -1641,7 +1641,7 @@ class EncoderModel implements IEncoderModel {
                     percent: 0,
                     log: `Amatsukaze REST APIの起動を待機中 (${Math.round(delay / 1000).toString(10)}秒後に再試行)`,
                 };
-                this.encodeEvent.emitUpdateEncodeProgress();
+                this.encodeEvent.emitUpdateEncodeProgress(this.encodeOption?.encodeId);
                 await Util.sleep(delay);
             }
         }
@@ -1757,7 +1757,7 @@ class EncoderModel implements IEncoderModel {
         const errorMessage = status.errorMessage?.trim() || null;
         if (errorMessage || status.log) this.inspection?.push(errorMessage || status.log!);
         if (status.log === null && status.percent === null && errorMessage === null) {
-            if (historyChanged) this.encodeEvent.emitUpdateEncodeProgress();
+            if (historyChanged) this.encodeEvent.emitUpdateEncodeProgress(this.encodeOption?.encodeId);
             return;
         }
         if (errorMessage !== null) {
@@ -1779,7 +1779,7 @@ class EncoderModel implements IEncoderModel {
                       ? `Amatsukaze: ${status.log}`
                       : (this.progressInfo?.log ?? 'Amatsukaze'),
         };
-        this.encodeEvent.emitUpdateEncodeProgress();
+        this.encodeEvent.emitUpdateEncodeProgress(this.encodeOption?.encodeId);
     }
 
     private getAmatsukazeOutputDir(
@@ -1944,7 +1944,7 @@ class EncoderModel implements IEncoderModel {
                         percent: this.progressInfo?.percent ?? 0,
                         log: `Amatsukaze pending: ${pushStatus.pendingMessage || path.basename(inputFilePath)}`,
                     };
-                    this.encodeEvent.emitUpdateEncodeProgress();
+                    this.encodeEvent.emitUpdateEncodeProgress(this.encodeOption?.encodeId);
 
                     if (pendingTimeoutMs > 0 && Date.now() - pendingSince >= pendingTimeoutMs) {
                         this.log.encode.warn(
@@ -1966,7 +1966,7 @@ class EncoderModel implements IEncoderModel {
                                 percent: this.progressInfo?.percent ?? 0,
                                 log: 'Amatsukazeのキャンセル結果を確認できないため監視を継続中',
                             };
-                            this.encodeEvent.emitUpdateEncodeProgress();
+                            this.encodeEvent.emitUpdateEncodeProgress(this.encodeOption?.encodeId);
                         }
                         if (isCancellationConfirmed) throw new Error('AmatsukazeEncodeCanceled');
                     }
@@ -2034,7 +2034,7 @@ class EncoderModel implements IEncoderModel {
                     percent: 0,
                     log: `waiting for Amatsukaze output: ${path.basename(outputFilePath)}`,
                 };
-                this.encodeEvent.emitUpdateEncodeProgress();
+                this.encodeEvent.emitUpdateEncodeProgress(this.encodeOption?.encodeId);
             }
             await Util.sleep(waitIntervalMs);
         }
@@ -2238,7 +2238,7 @@ class EncoderModel implements IEncoderModel {
         this.lastConsoleSource = source;
         if (progress !== null) this.progressInfo = progress;
         else if (!this.inspection) return;
-        this.encodeEvent.emitUpdateEncodeProgress();
+        this.encodeEvent.emitUpdateEncodeProgress(this.encodeOption?.encodeId);
     }
 
     private getEncoderFailureMessage(): string {

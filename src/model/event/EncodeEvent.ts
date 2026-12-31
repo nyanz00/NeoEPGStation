@@ -51,8 +51,8 @@ class EncodeEvent implements IEncodeEvent {
     /**
      * エンコード進捗情報更新イベント発行
      */
-    public emitUpdateEncodeProgress(): void {
-        this.emitter.emit(EncodeEvent.UPDATE_ENCODE_PROGRESS_EVENT);
+    public emitUpdateEncodeProgress(id?: apid.EncodeId): void {
+        this.emitter.emit(EncodeEvent.UPDATE_ENCODE_PROGRESS_EVENT, id);
     }
 
     /**
@@ -136,10 +136,10 @@ class EncodeEvent implements IEncodeEvent {
      * エンコード進捗更新イベント登録
      * @param callback: callback: () => void
      */
-    public setUpdateEncodeProgress(callback: () => void): void {
-        this.emitter.on(EncodeEvent.UPDATE_ENCODE_PROGRESS_EVENT, async () => {
+    public setUpdateEncodeProgress(callback: (id?: apid.EncodeId) => void): void {
+        this.emitter.on(EncodeEvent.UPDATE_ENCODE_PROGRESS_EVENT, async (id?: apid.EncodeId) => {
             try {
-                await callback();
+                await callback(id);
             } catch (err: any) {
                 this.log.system.error(err);
             }

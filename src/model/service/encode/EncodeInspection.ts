@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { randomUUID } from 'node:crypto';
 import * as path from 'path';
 import type { EncodeDetail, EncodeLogs, EncodeProfile } from '../../../../api.js';
 import type Recorded from '../../../db/entities/Recorded.js';
@@ -82,6 +83,7 @@ function profileSettings(profile: unknown): EncodeProfile['settings'] {
 }
 
 export class EncodeInspection {
+    public readonly progressKey = randomUUID();
     public startFailed = false;
     public readonly console = new EncodeConsole();
     public readonly detail: EncodeDetail;
@@ -194,6 +196,14 @@ export class EncodeInspection {
         )
             throw new Error('UnexpectedConsole');
         this.console.backfill(lines, cursor);
+    }
+
+    public readPushLogs(since: number): EncodeLogs | undefined {
+        // An uninitialized Amatsukaze snapshot needs the normal history/recovery API.
+        if (this.history && !this.history.request) return undefined;
+        const delta = this.console.read(since, true);
+        if (delta.reset || Buffer.byteLength(JSON.stringify(delta)) > 65536) return undefined;
+        return { ...delta, warning: this.warning };
     }
 
     public async getLogs(since?: number): Promise<EncodeLogs> {

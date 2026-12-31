@@ -34,6 +34,20 @@ test('progress replaces a stable line and leaves setup and warnings intact', () 
     assert.equal(log.read(next.version).reset, true);
 });
 
+test('socket deltas stay incremental when the console evicts old lines', () => {
+    const log = new EncodeConsole();
+    for (let i = 0; i < 1000; i++) log.write('line ' + i);
+    const before = log.read();
+    log.write('next');
+    assert.equal(log.firstLineId, before.lines[1].id);
+    assert.deepEqual(
+        log.read(before.version, true).lines.map(line => line.text),
+        ['next'],
+    );
+    log.clear();
+    assert.equal(log.read(before.version, true).reset, true);
+});
+
 test('line and UTF-8 byte limits invalidate stale cursors', () => {
     for (const [count, text] of [
         [1001, 'start'],

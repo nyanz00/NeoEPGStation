@@ -21,6 +21,7 @@ export interface EncodeInfoItem {
     recordedId: apid.RecordedId;
     percent?: number;
     logVersion?: number;
+    progressKey?: string;
     log?: string;
     scheduledAt?: number;
 }
@@ -35,6 +36,7 @@ export interface EncodeRecoveryInfoItem {
 }
 
 export default interface IEncodeManageModel {
+    getProgressUpdate(id: number, key: string, since?: number): apid.EncodeProgressUpdate | undefined;
     getDetail(id: number): Promise<apid.EncodeDetail | null>;
     getProfile(id: number): Promise<apid.EncodeProfile | null>;
     getLogs(id: number, since?: number): Promise<apid.EncodeLogs | null>;

@@ -24,11 +24,11 @@ export default interface IEncodeEvent {
     emitFinishEncode(info: FinishEncodeInfo): Promise<void>;
     emitErrorEncode(info: ErrorEncodeInfo): void;
     emitUpdateEncode(): void;
-    emitUpdateEncodeProgress(): void;
+    emitUpdateEncodeProgress(id?: apid.EncodeId): void;
     setAddEncode(callback: (encodeId: apid.EncodeId) => void): void;
     setCancelEncode(callback: (encodeId: apid.EncodeId) => void): void;
     setFinishEncode(callback: (info: FinishEncodeInfo) => void | Promise<void>): void;
     setErrorEncode(callback: (info: ErrorEncodeInfo) => void): void;
     setUpdateEncode(callback: () => void): void;
-    setUpdateEncodeProgress(callback: () => void): void;
+    setUpdateEncodeProgress(callback: (id?: apid.EncodeId) => void): void;
 }

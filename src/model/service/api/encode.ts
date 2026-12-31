@@ -7,6 +7,7 @@ export const get: Operation = async (req, res) => {
     const encodeApiModel = container.get<IEncodeApiModel>('IEncodeApiModel');
 
     try {
+        res.set('Cache-Control', 'private, no-store');
         api.responseJSON(res, 200, await encodeApiModel.getAll(req.query.isHalfWidth as any as boolean));
     } catch (err: any) {
         api.responseServerError(res, err.message);

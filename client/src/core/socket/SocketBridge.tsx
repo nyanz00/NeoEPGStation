@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { withBasePath } from '../path';
+import { bindEncodeNotifications } from './encodeNotifications';
 import { invalidateAllPlaybackHistory, invalidatePlaybackHistory } from './historyNotifications';
 
 interface SocketBridgeProps {
@@ -45,9 +46,7 @@ export function SocketBridge({ socketIOPort, onConnectionChange }: SocketBridgeP
                 }, 300);
             }
         };
-        const invalidateEncode = (): void => {
-            void queryClient.invalidateQueries({ queryKey: ['encode'] });
-        };
+        let disposeEncode: () => void;
         const invalidateHistory = (update: unknown): void => invalidatePlaybackHistory(queryClient, update);
         const connect = (): void => {
             onConnectionChange(true);
@@ -68,13 +67,14 @@ export function SocketBridge({ socketIOPort, onConnectionChange }: SocketBridgeP
             nextSocket.on('disconnect', disconnect);
             nextSocket.on('connect_error', connectError);
             nextSocket.on('updateStatus', invalidateStatus);
-            nextSocket.on('updateEncode', invalidateEncode);
+            disposeEncode = bindEncodeNotifications(nextSocket, queryClient);
             nextSocket.on('updateRecordedPlaybackHistory', invalidateHistory);
         };
 
         bind(socket);
         if (target !== undefined) {
             socket.once('connect_error', () => {
+                disposeEncode();
                 socket.close();
                 onConnectionChange(false);
                 socket = io(options);
@@ -84,6 +84,7 @@ export function SocketBridge({ socketIOPort, onConnectionChange }: SocketBridgeP
 
         return () => {
             if (scheduleSearchTimer !== undefined) clearTimeout(scheduleSearchTimer);
+            disposeEncode();
             socket.removeAllListeners();
             socket.close();
         };

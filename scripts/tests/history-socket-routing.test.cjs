@@ -6,7 +6,7 @@ const { EventEmitter } = require('node:events');
 const test = require('node:test');
 require('./ts-cjs-compat.cjs');
 const ts = require('typescript');
-const { QueryClient } = require('../../client/node_modules/@tanstack/react-query');
+const { QueryClient, QueryObserver } = require('../../client/node_modules/@tanstack/react-query');
 require('reflect-metadata');
 
 function loadSource(relative, imports = {}) {
@@ -36,6 +36,84 @@ function loadSource(relative, imports = {}) {
     loaded._compile(compiled, filename);
     return loaded.exports;
 }
+
+test('only active encode views receive progress and only the open console receives deltas', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const SocketIOManageModel = loadSource('src/model/service/socketio/SocketIOManageModel.ts').default;
+    const model = new SocketIOManageModel({ getLogger: () => ({}) }, { getConfig: () => ({}) });
+    const socket = new EventEmitter();
+    const denied = new EventEmitter();
+    denied.on('updateEncode', () => assert.fail('invalid key'));
+    model.ios = [
+        {
+            sockets: {
+                sockets: new Map([
+                    [1, socket],
+                    [2, denied],
+                ]),
+            },
+        },
+    ];
+    let version = 10;
+    const sent = [];
+    model.setEncodeSource((id, key, since) => {
+        if (id !== 7 || key !== 'valid') return;
+        const logs =
+            since !== undefined && since < version ? { version, lines: [{ id: 4, text: String(version) }] } : undefined;
+        const update = { id, since, logs, logVersion: version, percent: version, log: String(version) };
+        sent.push(update);
+        return update;
+    });
+    model.watchEncode(denied, [{ id: 7, key: 'wrong', since: 0 }]);
+    socket.on('watchEncode', items => model.watchEncode(socket, items));
+    let fetches = 0;
+    const client = new QueryClient({
+        defaultOptions: { queries: { staleTime: Infinity, gcTime: Infinity, queryFn: () => ++fetches } },
+    });
+    const { bindEncodeNotifications } = loadSource('client/src/core/socket/encodeNotifications.ts');
+    const dispose = bindEncodeNotifications(socket, client);
+    const list = ['encode', false];
+    const logs = ['encodeLogs', 7, false];
+    client.setQueryData(list, { runningItems: [{ id: 7, progressKey: 'valid' }], waitItems: [{ id: 8 }] });
+    client.setQueryData(logs, { version: 9, lines: [{ id: 4, text: '9' }] });
+    const observe = queryKey => new QueryObserver(client, { queryKey }).subscribe(() => {});
+    const closeList = observe(list);
+    socket.emit('connect');
+    await Promise.resolve();
+    assert.equal(sent[0].since, undefined);
+    const closeLogs = observe(logs);
+    await Promise.resolve();
+    assert.equal(client.getQueryData(logs).version, 10);
+    version = 11;
+    model.notifyUpdateEncodeProgress(7);
+    version = 13;
+    model.notifyUpdateEncodeProgress(7);
+    t.mock.timers.tick(200);
+    await Promise.resolve();
+    assert.equal(sent.length, 3);
+    assert.equal(sent[2].since, 10);
+    assert.deepEqual(client.getQueryData(logs).lines, [{ id: 4, text: '13' }]);
+    assert.equal(client.getQueryData(list).runningItems[0].percent, 13);
+    assert.deepEqual(client.getQueryData(list).waitItems, [{ id: 8 }]);
+    socket.emit('disconnect');
+    version = 14;
+    socket.emit('connect');
+    await Promise.resolve();
+    assert.equal(sent.at(-1).since, 13);
+    assert.equal(client.getQueryData(logs).version, 14);
+    closeLogs();
+    await Promise.resolve();
+    assert.equal(sent.at(-1).since, undefined);
+    closeList();
+    await Promise.resolve();
+    const count = sent.length;
+    model.notifyUpdateEncodeProgress(7);
+    t.mock.timers.tick(200);
+    assert.equal(sent.length, count);
+    assert.equal(fetches, 0);
+    dispose();
+    client.clear();
+});
 
 test('server status and encode notifications stay separate from scoped history updates', t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -211,6 +289,7 @@ test('SocketBridge excludes history on general status events, scopes dedicated e
         'socket.io-client': { io: () => socket },
         '../path': { withBasePath: value => value },
         './historyNotifications': loadSource('client/src/core/socket/historyNotifications.ts'),
+        './encodeNotifications': loadSource('client/src/core/socket/encodeNotifications.ts'),
     });
     const connections = [];
     bridge.SocketBridge({ socketIOPort: 8888, onConnectionChange: value => connections.push(value) });

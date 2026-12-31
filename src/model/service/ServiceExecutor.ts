@@ -11,6 +11,8 @@ import IDBOperator from '../db/IDBOperator.js';
 import container from '../ModelContainer.js';
 import * as containerSetter from '../ModelContainerSetter.js';
 import IEncodeFinishModel from './encode/IEncodeFinishModel.js';
+import type IEncodeManageModel from './encode/IEncodeManageModel.js';
+import type ISocketIOManageModel from './socketio/ISocketIOManageModel.js';
 import IServiceServer from './IServiceServer.js';
 import { isAddressInUseError, SERVICE_EXIT_CODE_ADDRESS_IN_USE, ServiceProcessMessage } from './ServiceProcess.js';
 import ProcessShutdown from '../../util/ProcessShutdown.js';
@@ -125,6 +127,11 @@ cleanupVodHlsTempDirs();
 
 const encodeFinishModel = container.get<IEncodeFinishModel>('IEncodeFinishModel');
 encodeFinishModel.set();
+container
+    .get<ISocketIOManageModel>('ISocketIOManageModel')
+    .setEncodeSource((id, key, since) =>
+        container.get<IEncodeManageModel>('IEncodeManageModel').getProgressUpdate(id, key, since),
+    );
 
 const serviceServer = container.get<IServiceServer>('IServiceServer');
 void serviceServer

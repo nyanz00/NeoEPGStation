@@ -2605,6 +2605,9 @@ components:
                     description: 受信済みのエンコードログの更新番号
                     type: integer
                     format: int64
+                progressKey:
+                    description: 実行中のタスクの Socket.IO 購読用キー
+                    type: string
 
         EncodeDetail:
             description: エンコードタスクの状態と保存設定

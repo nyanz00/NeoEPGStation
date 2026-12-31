@@ -1374,6 +1374,25 @@ class EncodeManageModel implements IEncodeManageModel {
         return (await this.inspect(id))?.getProfile() ?? null;
     }
 
+    public getProgressUpdate(id: number, key: string, since?: number): apid.EncodeProgressUpdate | undefined {
+        const inspection = this.inspections.get(id);
+        if (!inspection || inspection.progressKey !== key) return undefined;
+        const encoder = this.getRunnginQueueItem(id);
+        if (!encoder) return undefined;
+        const progress = encoder.getProgressInfo();
+        const logVersion = inspection.console.cursor;
+        const logs = since !== undefined && since !== logVersion ? inspection.readPushLogs(since) : undefined;
+        return {
+            id,
+            percent: progress?.percent,
+            log: progress?.log ? publicText(progress.log) : undefined,
+            logVersion,
+            since,
+            firstLineId: logs ? inspection.console.firstLineId : undefined,
+            logs,
+        };
+    }
+
     public async getLogs(id: number, since?: number): Promise<apid.EncodeLogs | null> {
         const inspection = await this.inspect(id);
         if (!inspection) return null;
@@ -1402,6 +1421,7 @@ class EncodeManageModel implements IEncodeManageModel {
 
             const result: EncodeInfoItem = {
                 logVersion: this.inspections.get(option.encodeId)?.console.cursor,
+                progressKey: this.inspections.get(option.encodeId)?.progressKey,
                 id: option.encodeId,
                 mode: option.mode,
                 recordedId: option.recordedId,
@@ -1410,7 +1430,7 @@ class EncodeManageModel implements IEncodeManageModel {
             const progress = i.getProgressInfo();
             if (progress !== null) {
                 result.percent = progress.percent;
-                result.log = progress.log;
+                result.log = publicText(progress.log);
             }
 
             queueInfo.runningQueue.push(result);

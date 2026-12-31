@@ -7,6 +7,13 @@ import IConfiguration from '../../IConfiguration.js';
 import ILogger from '../../ILogger.js';
 import ILoggerModel from '../../ILoggerModel.js';
 import ISocketIOManageModel, { RecordedPlaybackHistoryUpdate } from './ISocketIOManageModel.js';
+import type IEncodeManageModel from '../encode/IEncodeManageModel.js';
+
+interface EncodeWatch {
+    id: number;
+    key: string;
+    since?: number;
+}
 
 @injectable()
 export default class SocketIOManageModel implements ISocketIOManageModel {
@@ -17,6 +24,9 @@ export default class SocketIOManageModel implements ISocketIOManageModel {
     private encodeProgressCallTimer: NodeJS.Timeout | null = null;
     private isClientNotificationPending: boolean = false;
     private isEncodeNotificationPending: boolean = false;
+    private readonly progressIds = new Set<number>();
+    private readonly watches = new WeakMap<SocketIO.Socket, Map<number, EncodeWatch>>();
+    private readProgress?: IEncodeManageModel['getProgressUpdate'];
     private historyRecordedIds = new Set<number>();
 
     constructor(@inject('ILoggerModel') logger: ILoggerModel, @inject('IConfiguration') configuration: IConfiguration) {
@@ -30,17 +40,19 @@ export default class SocketIOManageModel implements ISocketIOManageModel {
      */
     public initialize(servers: http.Server[]): void {
         for (const s of servers) {
-            this.ios.push(
-                new SocketIO.Server(s, {
-                    path:
-                        typeof this.config.subDirectory === 'undefined'
-                            ? '/socket.io'
-                            : urljoin(this.config.subDirectory, '/socket.io'),
-                    cors: {
-                        origin: '*',
-                    },
-                }),
-            );
+            const io = new SocketIO.Server(s, {
+                path:
+                    typeof this.config.subDirectory === 'undefined'
+                        ? '/socket.io'
+                        : urljoin(this.config.subDirectory, '/socket.io'),
+                cors: {
+                    origin: '*',
+                },
+            });
+            io.on('connection', socket => {
+                socket.on('watchEncode', (items: unknown) => this.watchEncode(socket, items));
+            });
+            this.ios.push(io);
         }
 
         if (servers.length > 0) {
@@ -69,9 +81,36 @@ export default class SocketIOManageModel implements ISocketIOManageModel {
     /**
      * エンコードの進捗情報更新を通知
      */
-    public notifyUpdateEncodeProgress(): void {
-        this.isEncodeNotificationPending = true;
+    public notifyUpdateEncodeProgress(id?: number): void {
+        if (id === undefined) this.isEncodeNotificationPending = true;
+        else this.progressIds.add(id);
         this.scheduleEncodeNotification();
+    }
+
+    public setEncodeSource(read: IEncodeManageModel['getProgressUpdate']): void {
+        this.readProgress = read;
+    }
+
+    private watchEncode(socket: SocketIO.Socket, items: unknown): void {
+        if (!Array.isArray(items)) return;
+        const watches = new Map<number, EncodeWatch>();
+        this.watches.set(socket, watches);
+        for (const item of items) {
+            if (!Number.isSafeInteger(item?.id) || typeof item.key !== 'string' || watches.has(item.id)) continue;
+            const since = Number.isSafeInteger(item.since) && item.since >= 0 ? item.since : undefined;
+            const watch = { id: item.id, key: item.key, since };
+            // Only a client with this run's key from the list API may receive its data.
+            // Catch up events that arrived between the initial HTTP read and subscription.
+            if (this.sendProgress(socket, watch)) watches.set(item.id, watch);
+        }
+    }
+
+    private sendProgress(socket: SocketIO.Socket, watch: EncodeWatch): boolean {
+        const update = this.readProgress?.(watch.id, watch.key, watch.since);
+        if (!update) return false;
+        socket.emit('updateEncode', update);
+        if (update.logs) watch.since = update.logs.version;
+        return true;
     }
 
     private scheduleClientNotification(): void {
@@ -101,7 +140,7 @@ export default class SocketIOManageModel implements ISocketIOManageModel {
     private scheduleEncodeNotification(): void {
         if (
             this.ios.length === 0 ||
-            this.isEncodeNotificationPending === false ||
+            (!this.isEncodeNotificationPending && this.progressIds.size === 0) ||
             this.encodeProgressCallTimer !== null
         ) {
             return;
@@ -109,13 +148,24 @@ export default class SocketIOManageModel implements ISocketIOManageModel {
 
         this.encodeProgressCallTimer = setTimeout(() => {
             this.encodeProgressCallTimer = null;
-            if (this.ios.length === 0 || this.isEncodeNotificationPending === false) {
-                return;
-            }
+            const queueChanged = this.isEncodeNotificationPending;
             this.isEncodeNotificationPending = false;
             for (const io of this.ios) {
-                io.sockets.emit('updateEncode');
+                if (queueChanged) io.sockets.emit('updateEncode');
+                if (!this.progressIds.size) continue;
+                for (const socket of io.sockets.sockets.values()) {
+                    const watches = this.watches.get(socket);
+                    if (!watches) {
+                        if (!queueChanged) socket.emit('updateEncode');
+                        continue;
+                    }
+                    for (const id of this.progressIds) {
+                        const watch = watches.get(id);
+                        if (watch && !this.sendProgress(socket, watch)) watches.delete(id);
+                    }
+                }
             }
+            this.progressIds.clear();
         }, 200);
     }
 }

@@ -4,14 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { EncodeId, EncodeLogs } from '../../../api';
 import { api } from '../core/api/queries';
-
-function mergeLogs(previous: EncodeLogs | undefined, update: EncodeLogs): EncodeLogs {
-    if (update.reset || !previous) return update;
-    if (!update.lines.length) return { ...update, lines: previous.lines };
-    const lines = new Map(previous.lines.map(line => [line.id, line]));
-    for (const line of update.lines) lines.set(line.id, line);
-    return { ...update, lines: [...lines.values()].slice(-1000) };
-}
+import { mergeLogs } from '../core/socket/encodeNotifications';
 
 export function EncodeLogPanel({ id, finished, version }: { id: EncodeId; finished: boolean; version?: number }): ReactNode {
     const queryClient = useQueryClient();

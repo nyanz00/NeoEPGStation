@@ -1364,6 +1364,7 @@ export interface EncodeQueueOrderOption {
 }
 
 export interface EncodeProgramItem {
+    progressKey?: string;
     id: EncodeId;
     mode: string;
     recorded: RecordedItem;
@@ -1372,6 +1373,16 @@ export interface EncodeProgramItem {
     log?: string;
     scheduledAt?: UnixtimeMS;
     scheduledAtLabel?: string;
+}
+
+export interface EncodeProgressUpdate {
+    id: EncodeId;
+    percent?: number;
+    log?: string;
+    logVersion: number;
+    since?: number;
+    firstLineId?: number;
+    logs?: EncodeLogs;
 }
 
 /**

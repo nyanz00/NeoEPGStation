@@ -24,6 +24,11 @@ export class EncodeConsole {
     // A client may still have a cursor from before a server restart or a retry.
     private version = Date.now() * 1000;
     private resetAt = this.version;
+    private clearedAt = this.version;
+
+    public get firstLineId(): number | undefined {
+        return this.lines[0]?.id;
+    }
     private truncated = false;
 
     public get cursor(): number {
@@ -54,6 +59,7 @@ export class EncodeConsole {
         this.bytes = 0;
         this.truncated = false;
         this.resetAt = ++this.version;
+        this.clearedAt = this.version;
     }
 
     public write(raw: string, replace = false, progress = false): void {
@@ -83,8 +89,9 @@ export class EncodeConsole {
         }
     }
 
-    public read(since?: number): EncodeLogs {
-        const reset = since === undefined || since < this.resetAt || since > this.version;
+    public read(since?: number, push = false): EncodeLogs {
+        // Socket updates include the retained range, so evicting old lines needs no full snapshot.
+        const reset = since === undefined || since < (push ? this.clearedAt : this.resetAt) || since > this.version;
         return {
             version: this.version,
             reset,
