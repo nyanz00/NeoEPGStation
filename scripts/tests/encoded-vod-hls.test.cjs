@@ -562,7 +562,26 @@ test('encoded audio selection maps a zero-based index to FFmpeg and one-based tr
         const ffmpeg = WatchStreamProfileUtil.buildEncodedVodHlsContinuousCommand(config(), option);
         const nvenc = WatchStreamProfileUtil.buildEncodedVodHlsNVEncCommand(config(), option, 0, 'keyframes.txt');
         assert.ok(ffmpeg.args.includes(`0:a:${audioIndex}`));
-        assert.equal(argumentValue(nvenc.args, '--audio-stream'), `${audioIndex + 1}:stereo`);
+        const prefix = `${audioIndex + 1}?`;
+        assert.equal(argumentValue(nvenc.args, '--audio-stream'), prefix + ':stereo');
+        assert.equal(argumentValue(nvenc.args, '--audio-codec'), prefix + 'aac');
+        assert.equal(argumentValue(nvenc.args, '--audio-samplerate'), prefix + '48000');
+        assert.ok(argumentValue(nvenc.args, '--audio-bitrate').startsWith(prefix));
+    }
+});
+
+test('recorded TS hardware encoders scope every audio output option to the selected track', () => {
+    for (const encoder of ['NVEncC', 'QSVEncC', 'VCEEncC']) {
+        const base = { encoder, qualityName: '720p', start: 0, preroll: 0 };
+        const build = audioIndex =>
+            WatchStreamProfileUtil.buildRecordedVodHlsContinuousCommand(config(), { ...base, audioIndex });
+        assert.ok(build(undefined).includes('--audio-stream 1?:stereo --audio-stream 2?:stereo'));
+        for (const audioIndex of [0, 1, 2]) {
+            const command = build(audioIndex);
+            for (const name of ['stream', 'codec', 'bitrate', 'samplerate', 'filter']) {
+                assert.ok(command.includes(`--audio-${name} ${audioIndex + 1}?`), command);
+            }
+        }
     }
 });
 

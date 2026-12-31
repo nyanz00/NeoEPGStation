@@ -617,6 +617,10 @@ namespace WatchStreamProfileUtil {
         return getEncoder(config, encoder) === 'FFmpeg';
     };
 
+    // HWEncC uses "track?value". An unqualified --audio-codec also enables the
+    // other tracks, so the downstream muxer would keep the first one again.
+    const audioTrackPrefix = (index?: number): string => (index === undefined ? '' : `${index + 1}?`);
+
     export const buildEncodedVodHlsNVEncCommand = (
         config: IConfigFile,
         option: EncodedVodHlsContinuousCommandOption,
@@ -629,6 +633,7 @@ namespace WatchStreamProfileUtil {
         const timing = getEncodedVodHlsTiming(option.frameRate);
         const is10bit = quality.isHevc === true && config.watch?.hevc10bit === true;
         const hardwareDecode = getHardwareDecodeConfig('NVEncC', option.inputVideoCodec, option.inputPixelFormat);
+        const track = audioTrackPrefix(option.audioIndex);
         return {
             bin: getEncoderPath(config.watch, 'NVEncC'),
             args: [
@@ -671,13 +676,13 @@ namespace WatchStreamProfileUtil {
                 `${quality.width}x${quality.height}`,
                 ...(quality.anamorphic1080 ? ['--dar', '16:9'] : []),
                 '--audio-stream',
-                option.audioIndex === undefined ? '1?:stereo' : `${option.audioIndex + 1}:stereo`,
+                `${track || '1?'}:stereo`,
                 '--audio-codec',
-                'aac',
+                `${track}aac`,
                 '--audio-bitrate',
-                quality.audioBitrate,
+                `${track}${quality.audioBitrate}`,
                 '--audio-samplerate',
-                '48000',
+                `${track}48000`,
                 '--disable-nvml',
                 '1',
                 '--disable-dx11',
@@ -1300,6 +1305,7 @@ namespace WatchStreamProfileUtil {
         option: RecordedVodHlsContinuousCommandOption,
     ): string => {
         const trimStartFrames = Math.max(0, Math.round(option.preroll * (30000 / 1001)));
+        const track = audioTrackPrefix(option.audioIndex);
         const options: string[] = [
             option.tsInputInfo === undefined
                 ? '--input-format mpegts --input-probesize 32000K --input-analyze 10'
@@ -1308,7 +1314,7 @@ namespace WatchStreamProfileUtil {
             encoder === 'VCEEncC' ? '--avsw' : '--avhw',
             option.audioIndex === undefined
                 ? '--audio-stream 1?:stereo --audio-stream 2?:stereo --data-copy timed_id3'
-                : `--audio-stream ${option.audioIndex + 1}:stereo --data-copy timed_id3`,
+                : `--audio-stream ${track}:stereo --data-copy timed_id3`,
             '-m avioflags:direct -m fflags:nobuffer+flush_packets -m flush_packets:1 -m max_delay:0',
             '-m max_interleave_delta:5000K',
             encoder === 'QSVEncC' && watch?.fps24 !== true ? '--disable-opencl' : '',
@@ -1330,8 +1336,8 @@ namespace WatchStreamProfileUtil {
                 : '',
             ...buildHWEncCInterlaceOptions(encoder, quality, watch, false, 1),
             `--output-res ${quality.width}x${quality.height}`,
-            `--audio-codec aac:aac_coder=twoloop --audio-bitrate ${quality.audioBitrate}`,
-            '--audio-samplerate 48000 --audio-filter volume=2.0 --audio-ignore-decode-error 30',
+            `--audio-codec ${track}aac:aac_coder=twoloop --audio-bitrate ${track}${quality.audioBitrate}`,
+            `--audio-samplerate ${track}48000 --audio-filter ${track}volume=2.0 --audio-ignore-decode-error 30`,
             `-m output_ts_offset:${Math.max(0, option.start).toFixed(3)}`,
             '--offset-video-dts-advance',
             trimStartFrames > 0 ? `--trim ${trimStartFrames.toString(10)}:0` : '',
